@@ -1,0 +1,16 @@
+{
+  "cooler_url": "http://legion-cooler.local/api/temp",
+  "transport": "http",
+  "source": "auto",
+  "lhm_http_url": "http://127.0.0.1:8085/data.json",
+  "interval_sec": 3.0,
+  "http_timeout_sec": 2.5,
+  "ema_alpha": 0.5,
+  "mqtt_host": "",
+  "mqtt_port": 1883,
+  "mqtt_user": "",
+  "mqtt_pass": "",
+  "mqtt_topic": "legion_cooler/input/cpu_temp",
+  "serial_port": "",
+  "serial_baud": 115200
+}

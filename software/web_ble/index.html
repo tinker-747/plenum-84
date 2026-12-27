@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Legion R9000P Cooler · Web BLE 博朗控台</title>
+<style>
+:root {
+  --bg: #0A0A0A;
+  --surface: #121315;
+  --surface-2: #1A1C1F;
+  --line: #333538;
+  --text: #E8E6E1;
+  --muted: #8E9197;
+  --dim: #4C4F54;
+  --orange: #E85A1B;
+  --green: #34C759;
+  --red: #FF3B30;
+  --blue: #3B82F6;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "SF Mono", "JetBrains Mono", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.45;
+  padding: 20px 16px 48px;
+}
+.wrap { max-width: 780px; margin: 0 auto; }
+
+/* Header */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.sq {
+  width: 10px; height: 10px; border-radius: 1px;
+  background: var(--dim);
+  transition: background .2s;
+}
+.brand h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+}
+.sub { font-size: 11px; color: var(--muted); letter-spacing: .8px; }
+
+.btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 8px 14px;
+  font-size: 12px;
+  letter-spacing: .6px;
+  cursor: pointer;
+  transition: all .15s;
+}
+.btn:hover:not(:disabled) { border-color: var(--text); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+.btn-primary {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #0A0A0A;
+  font-weight: 700;
+}
+.btn-primary:hover:not(:disabled) { filter: brightness(1.08); border-color: var(--orange); }
+.btn-danger { border-color: var(--red); color: var(--red); }
+
+.banner {
+  display: none;
+  background: #241411;
+  border: 1px solid var(--orange);
+  color: var(--text);
+  padding: 10px 12px;
+  border-radius: 3px;
+  font-size: 12px;
+  margin-bottom: 16px;
+}
+
+/* Braun Console Mirror Card */
+.console-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 16px 18px;
+  margin-bottom: 16px;
+}
+.console-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 14px;
+  font-size: 12px;
+  letter-spacing: 1px;
+}
+.console-body {
+  display: grid;
+  grid-template-columns: 1fr 1px 1fr;
+  gap: 18px;
+  align-items: center;
+}
+.vdiv { background: var(--line); height: 100%; min-height: 150px; }
+.gauge-wrap { display: flex; flex-direction: column; align-items: center; }
+.gauge-svg { width: 170px; height: 150px; }
+.rpm-sub { font-size: 12px; color: var(--muted); margin-top: -12px; letter-spacing: .8px; }
+
+.metrics { display: grid; gap: 16px; padding-left: 8px; }
+.metric-lbl { font-size: 11px; color: var(--muted); letter-spacing: 1.2px; }
+.metric-val { font-size: 34px; font-weight: 600; line-height: 1.1; margin-top: 2px; }
+.metric-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.c-orange { color: var(--orange); }
+.c-red { color: var(--red); }
+.c-dim { color: var(--dim); }
+
+.segs {
+  display: grid;
+  grid-template-columns: repeat(16, 1fr);
+  gap: 5px;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.seg { height: 10px; border-radius: 1px; background: #26282C; transition: background .15s; }
+.seg.on { background: var(--orange); }
+.seg.err { background: var(--red); }
+
+/* Control Grid */
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 640px) {
+  .grid-2 { grid-template-columns: 1fr; }
+  .console-body { grid-template-columns: 1fr; }
+  .vdiv { display: none; }
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 15px 16px;
+  margin-bottom: 16px;
+}
+.card-title {
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+  display: flex;
+  justify-content: space-between;
+}
+.mode-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.field { margin-bottom: 12px; }
+.field:last-child { margin-bottom: 0; }
+.field label {
+  display: flex; justify-content: space-between;
+  font-size: 12px; color: var(--muted); margin-bottom: 5px;
+}
+.field label b { color: var(--text); font-weight: 600; }
+input[type=range] { width: 100%; accent-color: var(--orange); cursor: pointer; }
+input[type=text], input[type=password], input[type=number], select {
+  width: 100%;
+  background: #0C0D0F;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 8px 10px;
+  font-size: 12px;
+  font-family: inherit;
+}
+.inline-row { display: flex; gap: 8px; align-items: center; }
+.log {
+  font-size: 11px;
+  color: var(--muted);
+  background: #0D0E10;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 8px 10px;
+  max-height: 110px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <span class="sq" id="connDot"></span>
+      <div>
+        <h1>R9000P Pressure Cooler</h1>
+        <div class="sub" id="connStatus">BLE DISCONNECTED · V2.8 HARDWARE</div>
+      </div>
+    </div>
+    <div class="inline-row">
+      <button class="btn btn-primary" id="btnConnect">Connect BLE</button>
+      <button class="btn" id="btnDisconnect" disabled>Disconnect</button>
+    </div>
+  </div>
+
+  <div class="banner" id="bleWarn">
+    当前浏览器不支持 Web Bluetooth API。请在 Windows / macOS / Android 上使用 <b>Chrome</b> 或 <b>Edge</b> 打开本文件（支持 <code>file://</code>、<code>http://localhost</code> 或 <code>https://</code>）。
+  </div>
+
+  <!-- Braun Console Live Mirror -->
+  <div class="console-card">
+    <div class="console-head">
+      <div class="inline-row">
+        <span class="sq" id="modeDot" style="background:var(--green)"></span>
+        <b id="modeLabel">AUTO</b>
+      </div>
+      <div style="color:var(--muted)" id="netBadge">R9000P · --</div>
+    </div>
+
+    <div class="console-body">
+      <div class="gauge-wrap">
+        <svg class="gauge-svg" viewBox="0 0 180 160">
+          <!-- 270-deg arc centered at (90,82), r=60, circumference=376.99, 270deg=282.74 -->
+          <circle cx="90" cy="82" r="60" fill="none" stroke="#26282C" stroke-width="11"
+                  stroke-dasharray="282.74 376.99" transform="rotate(135 90 82)"/>
+          <circle id="arcInd" cx="90" cy="82" r="60" fill="none" stroke="#E85A1B" stroke-width="11"
+                  stroke-dasharray="0 376.99" transform="rotate(135 90 82)"/>
+          <text id="arcPct" x="86" y="90" text-anchor="middle" fill="#E8E6E1" font-size="34" font-weight="600">--</text>
+          <text x="122" y="90" text-anchor="start" fill="#E85A1B" font-size="15" font-weight="700">%</text>
+          <text id="arcRpm" x="90" y="138" text-anchor="middle" fill="#8E9197" font-size="15">0 RPM</text>
+        </svg>
+        <div class="rpm-sub" id="lrDetail">L: 0 RPM (0%) · R: 0 RPM (0%)</div>
+      </div>
+
+      <div class="vdiv"></div>
+
+      <div class="metrics">
+        <div>
+          <div class="metric-lbl">R9000P CPU</div>
+          <div class="metric-val c-dim" id="cpuTemp">--°C</div>
+          <div class="metric-sub" id="cpuState">WAITING FOR PC AGENT / HA</div>
+        </div>
+        <div>
+          <div class="metric-lbl">INTAKE (SHT40)</div>
+          <div class="metric-val c-dim" id="inTemp">--°C</div>
+          <div class="metric-sub" id="inRh">OPTIONAL SENSOR</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="segs" id="segBar"></div>
+  </div>
+
+  <!-- Mode & Fan Tuning -->
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-title"><span>Fan Control</span><span id="stallBadge"></span></div>
+      <div class="mode-bar" id="modeBtns">
+        <button class="btn" data-mode="AUTO" disabled>AUTO</button>
+        <button class="btn" data-mode="SILENT" disabled>SILENT</button>
+        <button class="btn" data-mode="PERF" disabled>PERF</button>
+        <button class="btn" data-mode="TURBO" disabled>TURBO</button>
+        <button class="btn" data-mode="MANUAL" disabled>MANUAL</button>
+        <button class="btn btn-danger" id="btnStandby" disabled>STANDBY</button>
+      </div>
+      <div class="field">
+        <label><span>Manual Speed (0% or 15–100%)</span><b id="lblMan">45%</b></label>
+        <input type="range" id="rngMan" min="0" max="100" step="1" value="45" disabled>
+      </div>
+      <div class="field">
+        <label><span>Anti-Beat Offset (FAN2 +Δ%)</span><b id="lblBeat">+3%</b></label>
+        <input type="range" id="rngBeat" min="0" max="8" step="1" value="3" disabled>
+      </div>
+      <div class="field">
+        <label><span>Offline BLE CPU Temp Push (°C)</span><span></span></label>
+        <div class="inline-row">
+          <input type="number" id="inpTemp" min="20" max="110" step="0.5" value="64.0" disabled>
+          <button class="btn" id="btnPushTemp" disabled>Push</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>ARGB &amp; Display</span><span>75% 5V Cap</span></div>
+      <div class="field">
+        <label><span>ARGB Preset</span><button class="btn" id="btnArgbToggle" style="padding:2px 8px;font-size:11px" disabled>Toggle</button></label>
+        <select id="selArgb" disabled>
+          <option value="0">Braun Amber (博朗暖橙)</option>
+          <option value="1">Thermal Sync (随温渐变)</option>
+          <option value="2">Soft Breath (柔缓呼吸)</option>
+          <option value="3">Dual Spectrum (双扇柔彩)</option>
+          <option value="4">Off (关闭)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label><span>ARGB Brightness</span><b id="lblArgbBrt">80%</b></label>
+        <input type="range" id="rngArgbBrt" min="0" max="100" step="5" value="80" disabled>
+      </div>
+      <div class="field">
+        <label><span>ST7735S Display Backlight</span><b id="lblTftBrt">85%</b></label>
+        <input type="range" id="rngTftBrt" min="10" max="100" step="5" value="85" disabled>
+      </div>
+    </div>
+  </div>
+
+  <!-- BLE Provisioning for Wi-Fi & Home Assistant MQTT -->
+  <div class="card">
+    <div class="card-title"><span>Wi-Fi &amp; Home Assistant MQTT Provisioning (via BLE)</span><span id="cfgIp">--</span></div>
+    <div class="grid-2">
+      <div class="field"><label>Wi-Fi SSID</label><input type="text" id="cfgSsid" placeholder="2.4GHz Wi-Fi" disabled></div>
+      <div class="field"><label>Wi-Fi Password</label><input type="password" id="cfgWpass" placeholder="留空则保持原密码" disabled></div>
+      <div class="field"><label>MQTT Broker Host</label><input type="text" id="cfgMhost" placeholder="192.168.1.10" disabled></div>
+      <div class="field"><label>MQTT Port</label><input type="number" id="cfgMport" value="1883" disabled></div>
+      <div class="field"><label>MQTT Username</label><input type="text" id="cfgMuser" disabled></div>
+      <div class="field"><label>MQTT Password</label><input type="password" id="cfgMpass" placeholder="留空则保持原密码" disabled></div>
+    </div>
+    <div class="inline-row" style="margin-top:12px">
+      <button class="btn btn-primary" id="btnSaveCfg" disabled>Write Wi-Fi / MQTT to Cooler</button>
+      <button class="btn" id="btnReadCfg" disabled>Reload Config</button>
+    </div>
+  </div>
+
+  <div class="log" id="logBox">[Ready] Click "Connect BLE" and select "Legion-Cooler-R9000P".</div>
+</div>
+
+<script>
+const SVC_UUID = '7a500001-b5a3-f393-e0a9-e50e24dcca9e';
+const TEL_UUID = '7a500002-b5a3-f393-e0a9-e50e24dcca9e';
+const CMD_UUID = '7a500003-b5a3-f393-e0a9-e50e24dcca9e';
+const CFG_UUID = '7a500004-b5a3-f393-e0a9-e50e24dcca9e';
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+let device = null, server = null, cTel = null, cCmd = null, cCfg = null;
+let lastState = { standby: false, argb_en: true };
+
+// Build 16 Braun segments
+const segBar = document.getElementById('segBar');
+const segEls = [];
+for (let i = 0; i < 16; i++) {
+  const s = document.createElement('div');
+  s.className = 'seg';
+  segBar.appendChild(s);
+  segEls.push(s);
+}
+
+if (!navigator.bluetooth) {
+  document.getElementById('bleWarn').style.display = 'block';
+  document.getElementById('btnConnect').disabled = true;
+}
+
+function log(msg) {
+  const box = document.getElementById('logBox');
+  const ts = new Date().toLocaleTimeString();
+  box.textContent = `[${ts}] ${msg}\n` + box.textContent.slice(0, 1200);
+}
+
+function setControlsEnabled(en) {
+  document.getElementById('btnConnect').disabled = en;
+  document.getElementById('btnDisconnect').disabled = !en;
+  document.querySelectorAll('#modeBtns button, #rngMan, #rngBeat, #inpTemp, #btnPushTemp, #selArgb, #btnArgbToggle, #rngArgbBrt, #rngTftBrt, #cfgSsid, #cfgWpass, #cfgMhost, #cfgMport, #cfgMuser, #cfgMpass, #btnSaveCfg, #btnReadCfg')
+    .forEach(el => el.disabled = !en);
+}
+
+async function sendCmd(obj) {
+  if (!cCmd) return;
+  const payload = JSON.stringify(obj);
+  try {
+    await cCmd.writeValueWithoutResponse(enc.encode(payload));
+  } catch {
+    await cCmd.writeValue(enc.encode(payload));
+  }
+  log('CMD -> ' + payload);
+}
+
+function renderTelemetry(d) {
+  lastState = d;
+  const stall = !!(d.stall1 || d.stall2);
+  const hot = (d.cpu_temp !== null && d.cpu_temp >= 85);
+
+  document.getElementById('modeLabel').textContent = d.standby ? 'STANDBY' : d.mode;
+  document.getElementById('modeDot').style.background =
+    (stall || hot) ? 'var(--red)' : (d.standby ? 'var(--dim)' : (d.mode === 'AUTO' ? 'var(--green)' : 'var(--orange)'));
+
+  const netTags = [];
+  if (d.mqtt) netTags.push('HA OK');
+  else if (d.wifi) netTags.push('Wi-Fi');
+  else if (d.ap) netTags.push('AP Setup');
+  else netTags.push('Offline');
+  if (d.ip && d.ip !== '0.0.0.0') netTags.push(d.ip);
+  document.getElementById('netBadge').textContent = `R9000P · ${netTags.join(' · ')}`;
+  document.getElementById('cfgIp').textContent = d.ip || '--';
+
+  // 270-deg arc
+  const pct = Math.max(0, Math.min(100, d.pwm || 0));
+  const arcLen = (pct / 100) * 282.74;
+  const arcInd = document.getElementById('arcInd');
+  arcInd.setAttribute('stroke-dasharray', `${arcLen.toFixed(1)} 376.99`);
+  arcInd.setAttribute('stroke', stall ? '#FF3B30' : '#E85A1B');
+  document.getElementById('arcPct').textContent = pct;
+
+  const avgRpm = (d.rpm1 > 0 && d.rpm2 > 0) ? Math.round((d.rpm1 + d.rpm2) / 2) : Math.max(d.rpm1 || 0, d.rpm2 || 0);
+  const rpmEl = document.getElementById('arcRpm');
+  rpmEl.textContent = stall ? 'STALL ALARM' : `${avgRpm} RPM`;
+  rpmEl.setAttribute('fill', stall ? '#FF3B30' : '#8E9197');
+  document.getElementById('lrDetail').textContent =
+    `L: ${d.stall1 ? 'STALL' : d.rpm1 + ' RPM'} (${d.pwm1}%) · R: ${d.stall2 ? 'STALL' : d.rpm2 + ' RPM'} (${d.pwm2}%)`;
+  document.getElementById('stallBadge').textContent = stall ? '⚠ FAN STALL' : '';
+  document.getElementById('stallBadge').style.color = 'var(--red)';
+
+  // CPU temp
+  const cpuEl = document.getElementById('cpuTemp');
+  if (d.cpu_temp !== null && d.cpu_temp !== undefined) {
+    cpuEl.textContent = `${Number(d.cpu_temp).toFixed(1)}°C`;
+    cpuEl.className = 'metric-val ' + (hot ? 'c-red' : 'c-orange');
+    document.getElementById('cpuState').textContent = 'LIVE TELEMETRY';
+  } else {
+    cpuEl.textContent = '--°C';
+    cpuEl.className = 'metric-val c-dim';
+    document.getElementById('cpuState').textContent = 'WATCHDOG FALLBACK (35%)';
+  }
+
+  // SHT40 Intake
+  const inEl = document.getElementById('inTemp');
+  if (d.sht40 && d.in_temp !== null) {
+    inEl.textContent = `${Number(d.in_temp).toFixed(1)}°C`;
+    inEl.className = 'metric-val';
+    document.getElementById('inRh').textContent = `${Number(d.in_rh).toFixed(0)}% RH · SHT40 OK`;
+  } else {
+    inEl.textContent = '--°C';
+    inEl.className = 'metric-val c-dim';
+    document.getElementById('inRh').textContent = 'SHT40 NOT INSTALLED';
+  }
+
+  // 16 segments
+  const lit = Math.round((pct * 16) / 100);
+  segEls.forEach((el, idx) => {
+    el.className = 'seg' + (idx < lit ? (stall ? ' err' : ' on') : '');
+  });
+
+  // Sync mode buttons & non-focused inputs
+  document.querySelectorAll('#modeBtns button[data-mode]').forEach(b => {
+    b.className = 'btn' + (!d.standby && b.dataset.mode === d.mode ? ' btn-primary' : '');
+  });
+  document.getElementById('btnStandby').className = 'btn ' + (d.standby ? 'btn-primary' : 'btn-danger');
+
+  if (document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'SELECT') {
+    document.getElementById('rngMan').value = d.manual_pct ?? 45;
+    document.getElementById('lblMan').textContent = `${d.manual_pct ?? 45}%`;
+    document.getElementById('rngBeat').value = d.anti_beat ?? 3;
+    document.getElementById('lblBeat').textContent = `+${d.anti_beat ?? 3}%`;
+    document.getElementById('selArgb').value = d.argb_en ? (d.argb_preset ?? 0) : 4;
+    document.getElementById('rngArgbBrt').value = d.argb_brt ?? 80;
+    document.getElementById('lblArgbBrt').textContent = `${d.argb_brt ?? 80}%`;
+    document.getElementById('rngTftBrt').value = d.tft_brt ?? 85;
+    document.getElementById('lblTftBrt').textContent = `${d.tft_brt ?? 85}%`;
+  }
+}
+
+async function readConfig() {
+  if (!cCfg) return;
+  const raw = dec.decode(await cCfg.readValue());
+  const c = JSON.parse(raw);
+  document.getElementById('cfgSsid').value = c.wifi_ssid || '';
+  document.getElementById('cfgMhost').value = c.mqtt_host || '';
+  document.getElementById('cfgMport').value = c.mqtt_port || 1883;
+  document.getElementById('cfgMuser').value = c.mqtt_user || '';
+  log('Config loaded from device.');
+}
+
+document.getElementById('btnConnect').addEventListener('click', async () => {
+  try {
+    log('Scanning for Legion-Cooler-R9000P...');
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [SVC_UUID] }, { namePrefix: 'Legion-Cooler' }],
+      optionalServices: [SVC_UUID]
+    });
+    device.addEventListener('gattserverdisconnected', () => {
+      document.getElementById('connDot').style.background = 'var(--dim)';
+      document.getElementById('connStatus').textContent = 'BLE DISCONNECTED';
+      setControlsEnabled(false);
+      log('Disconnected.');
+    });
+
+    server = await device.gatt.connect();
+    const svc = await server.getPrimaryService(SVC_UUID);
+    cTel = await svc.getCharacteristic(TEL_UUID);
+    cCmd = await svc.getCharacteristic(CMD_UUID);
+    cCfg = await svc.getCharacteristic(CFG_UUID);
+
+    cTel.addEventListener('characteristicvaluechanged', ev => {
+      try { renderTelemetry(JSON.parse(dec.decode(ev.target.value))); } catch {}
+    });
+    await cTel.startNotifications();
+    const initVal = dec.decode(await cTel.readValue());
+    if (initVal && initVal.startsWith('{')) renderTelemetry(JSON.parse(initVal));
+    await readConfig();
+
+    document.getElementById('connDot').style.background = 'var(--blue)';
+    document.getElementById('connStatus').textContent = `CONNECTED · ${device.name} · HW ${lastState.hw || 'V2.8'}`;
+    setControlsEnabled(true);
+    log(`Connected to ${device.name}.`);
+  } catch (err) {
+    log('Connect error: ' + err.message);
+  }
+});
+
+document.getElementById('btnDisconnect').addEventListener('click', () => {
+  if (device && device.gatt.connected) device.gatt.disconnect();
+});
+
+document.querySelectorAll('#modeBtns button[data-mode]').forEach(b => {
+  b.addEventListener('click', () => sendCmd({ mode: b.dataset.mode, standby: false }));
+});
+document.getElementById('btnStandby').addEventListener('click', () => {
+  sendCmd({ standby: !lastState.standby });
+});
+document.getElementById('rngMan').addEventListener('input', e => {
+  let v = Number(e.target.value);
+  if (v > 0 && v < 15) v = 15;
+  document.getElementById('lblMan').textContent = `${v}%`;
+});
+document.getElementById('rngMan').addEventListener('change', e => {
+  let v = Number(e.target.value);
+  if (v > 0 && v < 15) { v = 15; e.target.value = 15; }
+  sendCmd({ mode: 'MANUAL', manual_pct: v, standby: false });
+});
+document.getElementById('rngBeat').addEventListener('input', e => {
+  document.getElementById('lblBeat').textContent = `+${e.target.value}%`;
+});
+document.getElementById('rngBeat').addEventListener('change', e => {
+  sendCmd({ anti_beat: Number(e.target.value) });
+});
+document.getElementById('btnPushTemp').addEventListener('click', () => {
+  const t = parseFloat(document.getElementById('inpTemp').value);
+  if (!Number.isNaN(t)) sendCmd({ cpu_temp: t });
+});
+document.getElementById('selArgb').addEventListener('change', e => {
+  const p = Number(e.target.value);
+  sendCmd({ argb_preset: p, argb_enabled: p !== 4 });
+});
+document.getElementById('btnArgbToggle').addEventListener('click', () => {
+  sendCmd({ argb_enabled: !lastState.argb_en });
+});
+document.getElementById('rngArgbBrt').addEventListener('input', e => {
+  document.getElementById('lblArgbBrt').textContent = `${e.target.value}%`;
+});
+document.getElementById('rngArgbBrt').addEventListener('change', e => {
+  sendCmd({ argb_brightness: Number(e.target.value) });
+});
+document.getElementById('rngTftBrt').addEventListener('input', e => {
+  document.getElementById('lblTftBrt').textContent = `${e.target.value}%`;
+});
+document.getElementById('rngTftBrt').addEventListener('change', e => {
+  sendCmd({ tft_brightness: Number(e.target.value) });
+});
+
+document.getElementById('btnReadCfg').addEventListener('click', readConfig);
+document.getElementById('btnSaveCfg').addEventListener('click', async () => {
+  if (!cCfg) return;
+  const payload = {
+    wifi_ssid: document.getElementById('cfgSsid').value.trim(),
+    mqtt_host: document.getElementById('cfgMhost').value.trim(),
+    mqtt_port: Number(document.getElementById('cfgMport').value) || 1883,
+    mqtt_user: document.getElementById('cfgMuser').value.trim()
+  };
+  const wp = document.getElementById('cfgWpass').value;
+  if (wp) payload.wifi_pass = wp;
+  const mp = document.getElementById('cfgMpass').value;
+  if (mp) payload.mqtt_pass = mp;
+  await cCfg.writeValue(enc.encode(JSON.stringify(payload)));
+  log('Wi-Fi / MQTT config saved to NVS! Device reconnecting...');
+});
+</script>
+</body>
+</html>

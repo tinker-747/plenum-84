@@ -1,0 +1,1546 @@
+import bpy
+import bmesh
+import addon_utils
+import math
+import os
+import struct
+from mathutils import Vector, Matrix, Euler
+
+# ==============================================================================
+# 拯救者 R9000P 2023 及 15.6/16寸游戏本 风压式散热器 — V5 迪特·拉姆斯 (Dieter Rams / Braun) 大师版
+# 设计原则: "Less, but better" (少，但更好)
+#   1. 100% 绝对中轴对称: 左翼 86mm + 核心一体风腔 248mm + 右翼 86mm = 总宽 420.0mm (中心 X=210.0)
+#      - 356×178mm 超宽海绵密封框左右距外缘严格各留 32.0mm, 双 B12E 与左右扩压槽 100% 镜像对称!
+#   2. Braun 复古极简功能主义视觉语言:
+#      - 上暖灰白 (Braun Warm Light Grey) + 下深石墨炭黑 (Anthracite) 双层悬浮机身
+#      - 经典博朗橙 (Braun Orange #E85A1B) 点睛: CNC 旋钮顶面刻线 + LVGL 瑞士网格仪表 UI + 左侧状态点
+#      - 秩序精密格栅: 顶面平行流线整流格栅、左右翼长圆跑道形百叶进风、左前板 6×4 Braun 经典圆孔点阵(内藏SHT40温感)
+#      - 外轮廓温润 R6 竖棱圆角, 所有拼接面与水平分型面 (Z=35) 严格 100% 平整无倒角!
+#   3. 全机工程与 256×256 FDM 打印底线:
+#      - 全部 12 份 STL 严格 ≤ 248.0×244.0 mm, 0 非流形边, 静态+动态全路径 0 穿模, 全机螺丝刀可达免胶水
+#      - 100% 零旁路防尘 (进风 Z=10.5..24.0 < 滤网 Z=31.0), 15,500mm²+ 超大进风, 兼容 10mm COB 软灯带
+# ==============================================================================
+
+OUT_DIR = os.path.dirname(os.path.abspath(__file__))
+STL_DIR = os.path.join(OUT_DIR, "stl")
+RENDER_DIR = os.path.join(OUT_DIR, "renders")
+os.makedirs(STL_DIR, exist_ok=True)
+os.makedirs(RENDER_DIR, exist_ok=True)
+
+# --- X 轴: 100% 绝对镜像对称 (86 + 248 + 86 = 420.0 mm, 中心 X_CENTER = 210.0) ---
+X_WING = 86.0
+X_CORE = 248.0
+X_TOTAL = X_WING * 2.0 + X_CORE  # 420.0
+X_CENTER = X_TOTAL / 2.0         # 210.0
+
+X0 = 0.0
+X1 = X_WING                      # 86.0
+X2 = X_WING + X_CORE             # 334.0
+X3 = X_TOTAL                     # 420.0
+
+# --- Y 轴: 精准适配 R9000P 2023 (前段 52 + 主段 244 = 296.0 mm) ---
+Y_SLOPE_END = 40.0
+Y_FRONT = 52.0
+Y_MAIN = 244.0
+Y_TOTAL = Y_FRONT + Y_MAIN       # 296.0
+
+# --- Z 轴 ---
+Z_FOOT = 6.0
+Z_BASE_BOT = 6.0
+Z_FRONT_KNEE = 14.0
+Z_SPLIT = 35.0                   # 上下双色水平平整分型面 (严禁倒角!)
+Z_FRONT_TOP = 54.0               # 45°斜切前脸 (dY=40, dZ=40)
+TILT_DEG = 9.5
+TAN_TILT = math.tan(math.radians(TILT_DEG))
+COS_TILT = math.cos(math.radians(TILT_DEG))
+
+WALL = 2.5                       # V5.3: 01A 侧壁 2.5mm (6墙挤出+左右翼外贴夹持), 风扇腔净宽放宽至 243.0mm 防PETG收缩!
+TOP_THICK = 3.5
+BOT_THICK = 3.0
+
+# 双利民 TL-B12 EXTREM (严格关于 (210.0, 205.0) 双轴居中对称! V5.3: 净空 243.0×122.0mm, 放宽PETG收缩+胶垫公差!)
+FAN_SIZE = 120.0
+FAN_THICK = 25.6
+FAN_PLATE_T = 5.0                # 贴床水平风扇安装托板厚 5.0mm (Z=35..40), 45°自支撑锥面沉头孔, 100% 彻底零支撑!
+FAN_Z_BOT = Z_SPLIT + FAN_PLATE_T  # 40.0
+FAN_Y_CENTER = 205.0             # 与 356×178 海绵框中心 (210.0, 205.0) 100% 同心! 风扇腔 Y: 144.0..266.0 (深122.0mm!)
+FAN1_X = X_CENTER - 60.7         # 149.3 (左缝0.8mm + 扇间1.4mm + 右缝0.8mm = 总余量3.0mm, 中心距 121.4mm!)
+FAN2_X = X_CENTER + 60.7         # 270.7
+FAN_HOLE_PITCH = 105.0
+DOVETAIL_YS = (104.0, 286.0)     # 彻底避开风扇腔与M3孔, 0 干涉!
+
+# 全机底壳统一 M3×16 紧固孔位 (全部嵌入实心墙体/实心螺柱, 避开抽屉/COB灯槽/TPU脚垫/侧百叶/PCB-A!)
+CORE_M3_PTS = [
+    (X1 + 6.5, Y_FRONT + 10.0), (X2 - 6.5, Y_FRONT + 10.0),
+    (X1 + 6.5, 117.5),          (X2 - 6.5, 117.5),
+    (X1 + 6.5, 273.0),          (X2 - 6.5, 273.0),
+]
+LEFT_WING_M3_PTS = [
+    (78.0, 62.0),
+    (23.0, 117.0), (74.0, 117.0),
+    (23.0, 271.0), (74.0, 271.0),
+]
+RIGHT_WING_M3_PTS = [
+    (345.0, 62.0),  (397.0, 62.0),
+    (345.0, 167.0), (397.0, 167.0),
+    (345.0, 271.0),
+]
+
+# 前壁 4 段 Braun 跑道形进风窗 X 中心 (单窗宽46mm×高12mm, 3根8mm落地竖筋消除221mm超长桥, 02与07严格对齐!)
+FRONT_VENT_XS = (129.0, 183.0, 237.0, 291.0)
+FRONT_VENT_W = 46.0
+FRONT_VENT_H = 12.0
+VENT_Z_CENTER = 16.5             # 进风窗 Z=10.5..22.5, 留足 2.8mm 实体托梁(22.5..25.3) 且 100% 低于滤网 Z=31.2!
+
+# 独立平铺免支撑格栅顶盖 01B 尺寸 (中心(210.0, 205.0)完全同心! 前后各坐落在 8.3mm 实体厚承托阶梯上, STL自动放平Z=0!)
+GRILLE_X0 = X1 + 2.3             # 88.3 (宽 243.4mm, 沉台87.95..332.05与风扇腔88.5..331.5错开0.55mm零共面!)
+GRILLE_X1 = X2 - 2.3             # 331.7
+GRILLE_Y0 = 136.0
+GRILLE_Y1 = 274.0
+GRILLE_THICK = 3.5
+
+# 风扇过线口 (V5.6: 扩宽至 18.0 × 8.5 mm, 轻松穿过 2×4-Pin PWM + 2×3-Pin ARGB 四根风扇线束与插头, 位于风扇顶面之上且严格低于05A顶壁!)
+CABLE_Y0, CABLE_Y1 = 247.5, 265.5
+CABLE_Z0, CABLE_Z1 = 65.6, 74.1
+
+# 左右顶面扩压槽 Y 范围 (精确对齐 120mm 双扇出风区, 宽 320mm × 深 120mm 完全覆盖 R9000P 320×100mm 进风口!)
+SPREAD_Y0, SPREAD_Y1 = 145.0, 265.0
+
+# 超宽 356×178 mm 记忆海绵密封框 (X: 32..388, 左右距边缘严格各留 32.0mm, 100% 绝对居中对称!)
+SEAL_W = 356.0
+SEAL_X0 = X_CENTER - SEAL_W / 2.0  # 32.0
+SEAL_X1 = X_CENTER + SEAL_W / 2.0  # 388.0
+SEAL_Y0 = 116.0
+SEAL_Y1 = 294.0
+GROOVE_W = 15.4
+GROOVE_D = 1.8
+
+# 左右顶面扩压槽 (严格镜像对称, 各宽 36.0mm: 左 50..86, 右 334..370)
+SPREAD_L0, SPREAD_L1 = 50.0, X1
+SPREAD_R0, SPREAD_R1 = X2, 370.0
+
+# 右电控翼 (X=334..420, 中心 377.0) — V5.7 V2.2 66×90mm 四合一双路ARGB扩展母板终版 (Mesh × Trace 联合定型!)
+#   - 后壁: DC-099 (5.5×2.1mm) 金属螺纹圆口母座 (Ø11.2mm 贯通 + 内侧 Ø18×3mm 减薄至3.0mm壁厚!)
+#   - 05B 底盖: 4 颗高 3.0mm 的 M3 热熔螺柱 (精确整数孔距 58.0 × 82.0 mm, 直装 66.0 × 90.0 mm V2.2 扩展母板!)
+#   - 母板位置: X: 345.0..411.0 (66mm), Y: 174.0..264.0 (90mm), 左留5mm穿线余量, 后留29mm给DC-099与VH3.96!
+PCBA_CX = X2 + X_WING / 2.0      # 377.0
+DC099_Z = 47.0                   # 后壁 DC-099 中心高度 (Ø18内沉孔 Z=38..56, 严密落于05A内!)
+CARRIER_X0, CARRIER_X1 = 345.0, 411.0
+CARRIER_Y0, CARRIER_Y1 = 174.0, 264.0
+CARRIER_STANDOFF_H = 3.0
+CARRIER_M3_PTS = [
+    (349.0, 178.0), (407.0, 178.0),
+    (349.0, 260.0), (407.0, 260.0),
+]
+
+# 右前 45° 操控盒 (X: 334..420, 宽 86.0mm — V5.10 适配 1.8" ST7735 屏 56.0×35.0mm / 51.0×30.0mm 孔距, 裸屏直装!)
+CONSOLE_MID_Y = 20.0
+CONSOLE_MID_Z = 34.0
+SCREEN_WIN_W = 35.4
+SCREEN_WIN_H = 28.4
+CONSOLE_SCR_X = X2 + 30.8        # 364.8 (有效显示区 A.A 35.04×28.03 居中于视窗, 左右视觉间距极均衡!)
+CONSOLE_TFT_PCB_X = CONSOLE_SCR_X + 2.57  # 367.37 (Pin1~8朝左远离EC11; 补偿 1.8" 有效区向排针端偏心 2.57mm! PCB占 339.37..395.37, 左余1.97mm, 右距EC11余2.43mm!)
+CONSOLE_KNOB_X = X2 + 70.0       # 404.0 (裸EC11 12.4×12.4占 397.8..410.2, Ø19旋钮占 394.5..413.5黄金间距!)
+
+# 前部抽拉防尘抽屉 (居中于 X=210.0, 宽 220mm -> X: 100..320)
+DRAWER_X0 = X_CENTER - 110.0     # 100.0
+DRAWER_X1 = X_CENTER + 110.0     # 320.0
+
+
+def z_top(y):
+    return Z_FRONT_TOP + (y - Y_SLOPE_END) * TAN_TILT
+
+
+def clear_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    addon_utils.enable('cycles', default_set=True)
+    scene = bpy.context.scene
+    scene.unit_settings.system = 'METRIC'
+    scene.unit_settings.scale_length = 0.001
+    scene.unit_settings.length_unit = 'MILLIMETERS'
+
+
+def make_collection(name, parent=None):
+    col = bpy.data.collections.new(name)
+    if parent is None:
+        bpy.context.scene.collection.children.link(col)
+    else:
+        parent.children.link(col)
+    return col
+
+
+def link_obj(obj, col):
+    for c in list(obj.users_collection):
+        c.objects.unlink(obj)
+    col.objects.link(obj)
+
+
+# ==============================================================================
+# 迪特·拉姆斯 (Braun) 经典配色材质系统 (视口 diffuse_color 与渲染 100% 同步!)
+# ==============================================================================
+def make_pbr_mat(name, color, metallic=0.0, roughness=0.45, alpha=1.0,
+                 transmission=0.0, emission=None, emission_strength=0.0):
+    mat = bpy.data.materials.new(name=name)
+    if not mat.node_tree:
+        mat.use_nodes = True
+    mat.diffuse_color = (color[0], color[1], color[2], alpha)
+    mat.metallic = metallic
+    mat.roughness = roughness
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    nodes.clear()
+    out = nodes.new('ShaderNodeOutputMaterial')
+    bsdf = nodes.new('ShaderNodeBsdfPrincipled')
+    bsdf.inputs['Base Color'].default_value = (color[0], color[1], color[2], 1.0)
+    bsdf.inputs['Metallic'].default_value = metallic
+    bsdf.inputs['Roughness'].default_value = roughness
+    if 'Alpha' in bsdf.inputs:
+        bsdf.inputs['Alpha'].default_value = alpha
+    if 'Transmission Weight' in bsdf.inputs:
+        bsdf.inputs['Transmission Weight'].default_value = transmission
+    if emission is not None and 'Emission Color' in bsdf.inputs:
+        bsdf.inputs['Emission Color'].default_value = (emission[0], emission[1], emission[2], 1.0)
+        bsdf.inputs['Emission Strength'].default_value = emission_strength
+    links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
+    return mat
+
+
+def generate_braun_lvgl_ui(filepath):
+    """迪特·拉姆斯 / 博朗瑞士网格风 LVGL 仪表盘贴图 (纯黑底 + 暖白刻度 + Braun标志性亮橙色高亮)"""
+    import zlib
+    W, H = 320, 256
+    buf = bytearray(W * H * 4)
+
+    def set_px(x, y, r, g, b, a=255):
+        if 0 <= x < W and 0 <= y < H:
+            i = (y * W + x) * 4
+            buf[i] = r; buf[i+1] = g; buf[i+2] = b; buf[i+3] = a
+
+    def fill_rect(x0, y0, w, h, col):
+        r, g, b = col
+        for yy in range(max(0, y0), min(H, y0 + h)):
+            for xx in range(max(0, x0), min(W, x0 + w)):
+                set_px(xx, yy, r, g, b)
+
+    def draw_ring(cx, cy, r_out, r_in, col, start_deg=135, end_deg=405):
+        r, g, b = col
+        for yy in range(int(cy - r_out - 1), int(cy + r_out + 2)):
+            for xx in range(int(cx - r_out - 1), int(cx + r_out + 2)):
+                dx, dy = xx - cx, yy - cy
+                d2 = dx*dx + dy*dy
+                if r_in*r_in <= d2 <= r_out*r_out:
+                    ang = (math.degrees(math.atan2(dy, dx)) + 360.0) % 360.0
+                    if ang < 90:
+                        ang += 360.0
+                    if start_deg <= ang <= end_deg:
+                        set_px(xx, yy, r, g, b)
+
+    FONT = {
+        '0': ["01110","10001","10011","10101","11001","10001","01110"],
+        '1': ["00100","01100","00100","00100","00100","00100","01110"],
+        '2': ["01110","10001","00001","00110","01000","10000","11111"],
+        '3': ["11110","00001","00001","01110","00001","00001","11110"],
+        '4': ["00010","00110","01010","10010","11111","00010","00010"],
+        '5': ["11111","10000","11110","00001","00001","10001","01110"],
+        '6': ["01110","10000","11110","10001","10001","10001","01110"],
+        '7': ["11111","00001","00010","00100","01000","01000","01000"],
+        '8': ["01110","10001","10001","01110","10001","10001","01110"],
+        '9': ["01110","10001","10001","01111","00001","00010","01100"],
+        'A': ["01110","10001","10001","11111","10001","10001","10001"],
+        'C': ["01110","10001","10000","10000","10000","10001","01110"],
+        'I': ["01110","00100","00100","00100","00100","00100","01110"],
+        'M': ["10001","11011","10101","10001","10001","10001","10001"],
+        'N': ["10001","11001","10101","10011","10001","10001","10001"],
+        'O': ["01110","10001","10001","10001","10001","10001","01110"],
+        'P': ["11110","10001","10001","11110","10000","10000","10000"],
+        'R': ["11110","10001","10001","11110","10100","10010","10001"],
+        'T': ["11111","00100","00100","00100","00100","00100","00100"],
+        'U': ["10001","10001","10001","10001","10001","10001","01110"],
+        '%': ["11001","11010","00100","01000","10110","00110","00000"],
+        '°': ["01100","10010","01100","00000","00000","00000","00000"],
+        ' ': ["00000"]*7,
+    }
+
+    def draw_text(x, y, text, scale, col):
+        cx = x
+        for ch in text:
+            glyph = FONT.get(ch, FONT[' '])
+            for gy, row in enumerate(glyph):
+                for gx, bit in enumerate(row):
+                    if bit == '1':
+                        fill_rect(cx + gx*scale, y + gy*scale, scale, scale, col)
+            cx += 6 * scale
+
+    # Braun 暗炭黑仪表面板
+    fill_rect(0, 0, W, H, (12, 13, 15))
+    # 极简瑞士网格分割线
+    fill_rect(16, 46, W - 32, 2, (42, 44, 48))
+    fill_rect(162, 58, 2, 148, (42, 44, 48))
+    fill_rect(16, 214, W - 32, 2, (42, 44, 48))
+
+    # 顶栏: Braun 复古绿点 + AUTO 标签 + 型号
+    fill_rect(18, 18, 12, 12, (72, 210, 130))
+    draw_text(38, 17, "AUTO", 2, (238, 236, 228))
+    draw_text(196, 17, "R9000P", 2, (150, 152, 156))
+
+    # 左侧: Braun 标志性橙色弧形刻度表盘 (68% / 2140 RPM)
+    draw_ring(88, 134, 60, 50, (38, 40, 44), 135, 405)
+    draw_ring(88, 134, 60, 50, (245, 98, 26), 135, 322)
+    draw_text(52, 116, "68", 4, (248, 246, 240))
+    draw_text(104, 128, "%", 2, (245, 98, 26))
+    draw_text(54, 168, "2140", 2, (165, 166, 170))
+
+    # 右侧: 极简瑞士排版温度读数
+    draw_text(180, 68, "CPU", 2, (145, 146, 150))
+    draw_text(180, 90, "64°C", 4, (245, 98, 26))
+    draw_text(180, 146, "IN", 2, (145, 146, 150))
+    draw_text(180, 168, "23°C", 3, (232, 230, 224))
+
+    # 底部: 极细 Braun 橙色线性刻度条
+    for seg in range(18):
+        col = (245, 98, 26) if seg < 12 else (40, 42, 46)
+        fill_rect(18 + seg * 16, 228, 12, 10, col)
+
+    def png_chunk(ctype, data):
+        c = ctype + data
+        return struct.pack('>I', len(data)) + c + struct.pack('>I', zlib.crc32(c) & 0xffffffff)
+
+    raw = bytearray()
+    for y in range(H):
+        raw.append(0)
+        raw.extend(buf[y*W*4:(y+1)*W*4])
+    ihdr = struct.pack('>IIBBBBB', W, H, 8, 6, 0, 0, 0)
+    png = b'\x89PNG\r\n\x1a\n' + png_chunk(b'IHDR', ihdr) + png_chunk(b'IDAT', zlib.compress(bytes(raw), 6)) + png_chunk(b'IEND', b'')
+    with open(filepath, 'wb') as f:
+        f.write(png)
+
+
+def make_screen_mat(name, img_path):
+    mat = bpy.data.materials.new(name=name)
+    if not mat.node_tree:
+        mat.use_nodes = True
+    mat.diffuse_color = (0.12, 0.08, 0.05, 1.0)
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    nodes.clear()
+    out = nodes.new('ShaderNodeOutputMaterial')
+    bsdf = nodes.new('ShaderNodeBsdfPrincipled')
+    bsdf.inputs['Base Color'].default_value = (0.015, 0.015, 0.018, 1.0)
+    bsdf.inputs['Roughness'].default_value = 0.08
+    bsdf.inputs['Emission Strength'].default_value = 3.0
+    tex = nodes.new('ShaderNodeTexImage')
+    img = bpy.data.images.load(img_path)
+    img.pack()
+    tex.image = img
+    links.new(tex.outputs['Color'], bsdf.inputs['Emission Color'])
+    links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
+    return mat
+
+
+def create_materials():
+    ui_png = os.path.join(OUT_DIR, "lvgl_ui_preview.png")
+    generate_braun_lvgl_ui(ui_png)
+    return {
+        # Braun 经典暖灰白 (Warm Light Grey / Atelier Off-White) — 上半主体
+        "braun_shell": make_pbr_mat("Braun_Warm_Light_Grey", (0.64, 0.625, 0.595), metallic=0.02, roughness=0.44),
+        # Braun 经典深石墨炭黑 (Anthracite) — 下半底座、抽屉与结构对比
+        "braun_dark": make_pbr_mat("Braun_Anthracite_Dark", (0.048, 0.050, 0.055), metallic=0.05, roughness=0.42),
+        # Braun 标志性亮橙色 (Dieter Rams Signature Orange #E85A1B) — 点睛细节
+        "braun_orange": make_pbr_mat("Braun_Signature_Orange", (0.85, 0.16, 0.02), metallic=0.05, roughness=0.32),
+        # 黑色 TPU 95A 橡胶脚垫与挡脚
+        "tpu_black": make_pbr_mat("TPU_95A_Charcoal", (0.025, 0.026, 0.028), metallic=0.0, roughness=0.80),
+        # 顶部记忆海绵密封圈 (深炭灰微孔泡棉)
+        "foam": make_pbr_mat("Memory_Foam_Charcoal", (0.032, 0.033, 0.036), metallic=0.0, roughness=0.95),
+        # 利民 B12E 风扇
+        "fan_frame": make_pbr_mat("Thermalright_B12E_Frame", (0.042, 0.044, 0.048), metallic=0.05, roughness=0.38),
+        "fan_blade": make_pbr_mat("Thermalright_B12E_Blade", (0.11, 0.115, 0.125), metallic=0.14, roughness=0.30),
+        # Braun 经典哑光黑阳极氧化旋钮 (顶配橙色指针线!)
+        "cnc_knob": make_pbr_mat("Braun_Matte_Black_Knob", (0.045, 0.048, 0.052), metallic=0.85, roughness=0.28),
+        "pcb_dark": make_pbr_mat("PCB_Matte_Black", (0.015, 0.055, 0.035), metallic=0.15, roughness=0.35),
+        "pcb_blue": make_pbr_mat("PCB_Xinwei_Blue", (0.025, 0.14, 0.42), metallic=0.15, roughness=0.34),
+        "metal_silver": make_pbr_mat("Metal_Brushed_Aluminum", (0.76, 0.78, 0.80), metallic=0.95, roughness=0.22),
+        "acrylic_smoke": make_pbr_mat("Acrylic_Smoked_Glass", (0.015, 0.016, 0.018), metallic=0.0, roughness=0.04,
+                                      alpha=0.18, transmission=0.88),
+        "screen_ui": make_screen_mat("TFT_177_Braun_UI", ui_png),
+        "mesh_filter": make_pbr_mat("Nylon_Dust_Mesh", (0.04, 0.042, 0.045), metallic=0.0, roughness=0.72),
+        # 3D 工程尺寸标注专用高对比博朗橙发光材质 (视口与渲染均极其清晰, 不参与STL导出!)
+        "cad_dim": make_pbr_mat("CAD_Dimension_Orange", (0.95, 0.34, 0.06), metallic=0.0, roughness=0.35,
+                                emission=(1.0, 0.38, 0.08), emission_strength=2.2),
+        "cad_dim_sub": make_pbr_mat("CAD_Dimension_Cyan", (0.20, 0.78, 0.92), metallic=0.0, roughness=0.35,
+                                    emission=(0.25, 0.82, 0.98), emission_strength=2.0),
+    }
+
+
+# ==============================================================================
+# Bmesh 精确基本体与逐体 EXACT 布尔工具
+# ==============================================================================
+def create_mesh_obj(name, bm, col, mat=None):
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    link_obj(obj, col)
+    if mat is not None:
+        obj.data.materials.append(mat)
+    return obj
+
+
+def bm_box(x0, x1, y0, y1, z0, z1):
+    bm = bmesh.new()
+    verts = [
+        bm.verts.new((x0, y0, z0)), bm.verts.new((x1, y0, z0)),
+        bm.verts.new((x1, y1, z0)), bm.verts.new((x0, y1, z0)),
+        bm.verts.new((x0, y0, z1)), bm.verts.new((x1, y0, z1)),
+        bm.verts.new((x1, y1, z1)), bm.verts.new((x0, y1, z1)),
+    ]
+    for f in [(0,3,2,1),(4,5,6,7),(0,1,5,4),(2,3,7,6),(1,2,6,5),(3,0,4,7)]:
+        bm.faces.new([verts[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_wedge_y(x0, x1, y0, y1, z_bot, z_top_y0, z_top_y1):
+    bm = bmesh.new()
+    verts = [
+        bm.verts.new((x0, y0, z_bot)), bm.verts.new((x1, y0, z_bot)),
+        bm.verts.new((x1, y1, z_bot)), bm.verts.new((x0, y1, z_bot)),
+        bm.verts.new((x0, y0, z_top_y0)), bm.verts.new((x1, y0, z_top_y0)),
+        bm.verts.new((x1, y1, z_top_y1)), bm.verts.new((x0, y1, z_top_y1)),
+    ]
+    for f in [(0,3,2,1),(4,5,6,7),(0,1,5,4),(2,3,7,6),(1,2,6,5),(3,0,4,7)]:
+        bm.faces.new([verts[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_front_console_prism(x0, x1):
+    bm = bmesh.new()
+    prof = [
+        (0.0, Z_BASE_BOT),
+        (Y_FRONT, Z_BASE_BOT),
+        (Y_FRONT, z_top(Y_FRONT)),
+        (Y_SLOPE_END, Z_FRONT_TOP),
+        (0.0, Z_FRONT_KNEE),
+    ]
+    vL = [bm.verts.new((x0, y, z)) for (y, z) in prof]
+    vR = [bm.verts.new((x1, y, z)) for (y, z) in prof]
+    bm.faces.new(list(reversed(vL)))
+    bm.faces.new(vR)
+    for i in range(len(prof)):
+        j = (i + 1) % len(prof)
+        bm.faces.new([vL[i], vL[j], vR[j], vR[i]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_cylinder(center, radius, depth, segments=48, rot_euler=(0, 0, 0)):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(
+        bm, cap_ends=True, cap_tris=False, segments=segments,
+        radius1=radius, radius2=radius, depth=depth,
+    )
+    mat = Matrix.Translation(Vector(center)) @ Euler(rot_euler, 'XYZ').to_matrix().to_4x4()
+    bmesh.ops.transform(bm, matrix=mat, verts=bm.verts)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_revolved_hole(cx, cy, profile_rz, segments=24):
+    """生成带45°自支撑锥面过渡的旋转体沉头孔刀具 (100%水密流形 + FDM底面打沉头彻底零悬空拉丝!)"""
+    bm = bmesh.new()
+    rings = []
+    for r, z in profile_rz:
+        ring = []
+        for i in range(segments):
+            ang = 2.0 * math.pi * i / segments
+            ring.append(bm.verts.new((cx + r * math.cos(ang), cy + r * math.sin(ang), z)))
+        rings.append(ring)
+    bm.faces.new(list(reversed(rings[0])))
+    bm.faces.new(rings[-1])
+    for k in range(len(rings) - 1):
+        r0, r1 = rings[k], rings[k + 1]
+        for i in range(segments):
+            j = (i + 1) % segments
+            bm.faces.new([r0[i], r0[j], r1[j], r1[i]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_stadium_x(x0, x1, y_center, z_center, height, length_y):
+    """沿 X 轴贯通的 Braun 经典长圆跑道形进风槽 (两端半圆弧, 极佳的工业秩序美学 & FDM 免支撑桥接!)"""
+    r = height / 2.0
+    straight = max(0.5, length_y - height)
+    segs = 12
+    pts_yz = []
+    for i in range(segs + 1):
+        a = -math.pi/2 + math.pi * i / segs
+        pts_yz.append((y_center + straight/2 + r * math.cos(a), z_center + r * math.sin(a)))
+    for i in range(segs + 1):
+        a = math.pi/2 + math.pi * i / segs
+        pts_yz.append((y_center - straight/2 + r * math.cos(a), z_center + r * math.sin(a)))
+    bm = bmesh.new()
+    v0 = [bm.verts.new((x0, y, z)) for (y, z) in pts_yz]
+    v1 = [bm.verts.new((x1, y, z)) for (y, z) in pts_yz]
+    bm.faces.new(list(reversed(v0)))
+    bm.faces.new(v1)
+    n = len(pts_yz)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new([v0[i], v0[j], v1[j], v1[i]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_stadium_y(x_center, y0, y1, z_center, height, width_x):
+    """沿 Y 轴贯通的 Braun 经典长圆跑道形前进风窗 (单跨短桥 ~34mm + 两端半圆弧, 100% 彻底免支撑!)"""
+    r = height / 2.0
+    straight = max(0.5, width_x - height)
+    segs = 12
+    pts_xz = []
+    for i in range(segs + 1):
+        a = -math.pi/2 + math.pi * i / segs
+        pts_xz.append((x_center + straight/2 + r * math.cos(a), z_center + r * math.sin(a)))
+    for i in range(segs + 1):
+        a = math.pi/2 + math.pi * i / segs
+        pts_xz.append((x_center - straight/2 + r * math.cos(a), z_center + r * math.sin(a)))
+    bm = bmesh.new()
+    v0 = [bm.verts.new((x, y0, z)) for (x, z) in pts_xz]
+    v1 = [bm.verts.new((x, y1, z)) for (x, z) in pts_xz]
+    bm.faces.new(v0)
+    bm.faces.new(list(reversed(v1)))
+    n = len(pts_xz)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new([v0[i], v1[i], v1[j], v0[j]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_screw_pocket(cx, y0, y_flat1, z0, z1, width=16.0):
+    """底部敞开式 45° 自支撑斜坡螺丝刀口袋 (Y: y0..y_flat1 平顶 + y_flat1..y_flat1+(z1-z0) 精确 45° 斜坡出口, 100%免支撑且螺丝刀/内六角 10° 轻松直插!)"""
+    ramp_len = z1 - z0
+    y_end = y_flat1 + ramp_len
+    prof_yz = [
+        (y0, z0 - 1.0),
+        (y_end + 1.0, z0 - 1.0),
+        (y_end, z0),
+        (y_flat1, z1),
+        (y0, z1),
+    ]
+    bm = bmesh.new()
+    vL = [bm.verts.new((cx - width / 2.0, y, z)) for (y, z) in prof_yz]
+    vR = [bm.verts.new((cx + width / 2.0, y, z)) for (y, z) in prof_yz]
+    bm.faces.new(list(reversed(vL)))
+    bm.faces.new(vR)
+    for i in range(len(prof_yz)):
+        j = (i + 1) % len(prof_yz)
+        bm.faces.new([vL[i], vL[j], vR[j], vR[i]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_oriented_box(center, size_xyz, rot_euler=(0, 0, 0)):
+    sx, sy, sz = size_xyz
+    bm = bm_box(-sx/2, sx/2, -sy/2, sy/2, -sz/2, sz/2)
+    mat = Matrix.Translation(Vector(center)) @ Euler(rot_euler, 'XYZ').to_matrix().to_4x4()
+    bmesh.ops.transform(bm, matrix=mat, verts=bm.verts)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_dovetail_y(x_face, y_center, z0, z1, direction=1, width_base=8.0, width_tip=11.0, depth=4.5, clearance=0.0):
+    bm = bmesh.new()
+    wb = width_base / 2.0 + clearance
+    wt = width_tip / 2.0 + clearance
+    d = depth + clearance
+    x_in = x_face - direction * 0.6
+    x_out = x_face + direction * d
+    pts = [
+        (x_in, y_center - wb), (x_face, y_center - wb),
+        (x_out, y_center - wt), (x_out, y_center + wt),
+        (x_face, y_center + wb), (x_in, y_center + wb),
+    ]
+    vB = [bm.verts.new((x, y, z0)) for (x, y) in pts]
+    vT = [bm.verts.new((x, y, z1)) for (x, y) in pts]
+    bm.faces.new(list(reversed(vB)))
+    bm.faces.new(vT)
+    for i in range(len(pts)):
+        j = (i + 1) % len(pts)
+        bm.faces.new([vB[i], vB[j], vT[j], vT[i]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_slope_groove_strip(x0, x1, y0, y1, depth=GROOVE_D):
+    tilt_rad = math.radians(TILT_DEG)
+    xc = (x0 + x1) / 2.0
+    yc = (y0 + y1) / 2.0
+    zc = z_top(yc) - depth / 2.0 + 2.0
+    len_y = (y1 - y0) / COS_TILT
+    return bm_oriented_box((xc, yc, zc), (x1 - x0, len_y, depth + 4.0), (tilt_rad, 0, 0))
+
+
+def bm_slope_u_groove(x0, x1, y0, y1, open_side, col, width=GROOVE_W, depth=GROOVE_D):
+    outer = create_mesh_obj("_tmp_u_out", bm_slope_groove_strip(x0, x1, y0, y1, depth), col)
+    ix0 = (x0 + width) if open_side == 'R' else (x0 - 2.0)
+    ix1 = (x1 + 2.0) if open_side == 'R' else (x1 - width)
+    apply_bool(outer, bm_slope_groove_strip(ix0, ix1, y0 + width, y1 - width, depth + 4.0), 'DIFFERENCE', col)
+    bm = bmesh.new(); bm.from_mesh(outer.data)
+    me = outer.data
+    bpy.data.objects.remove(outer, do_unlink=True); bpy.data.meshes.remove(me, do_unlink=True)
+    return bm
+
+
+def apply_bool(target_obj, cutter_bm, operation='DIFFERENCE', tmp_col=None):
+    if tmp_col is None:
+        tmp_col = bpy.context.scene.collection
+    cutter = create_mesh_obj("_tmp_cutter", cutter_bm, tmp_col)
+    mod = target_obj.modifiers.new(name="Bool", type='BOOLEAN')
+    mod.operation = operation
+    mod.solver = 'EXACT'
+    mod.object = cutter
+    bpy.context.view_layer.objects.active = target_obj
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    mesh_data = cutter.data
+    bpy.data.objects.remove(cutter, do_unlink=True)
+    bpy.data.meshes.remove(mesh_data, do_unlink=True)
+
+
+def apply_bool_list(target_obj, cutter_bms, operation='DIFFERENCE', tmp_col=None):
+    for bm in cutter_bms:
+        apply_bool(target_obj, bm, operation=operation, tmp_col=tmp_col)
+
+
+def merge_bms(bm_list):
+    out = bmesh.new()
+    for b in bm_list:
+        me = bpy.data.meshes.new("_m")
+        b.to_mesh(me)
+        b.free()
+        out.from_mesh(me)
+        bpy.data.meshes.remove(me, do_unlink=True)
+    return out
+
+
+def bevel_selected_outer_edges(obj, edge_filter_fn, width=2.5, segments=4, profile=0.5):
+    """仅对最外侧非对接棱做 Braun 倒角/圆角 (显式 profile=0.5 杜绝 Blender 默认 0.0 凹台阶!), 严禁触碰任何拼接面与水平分型面!"""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.edges.ensure_lookup_table()
+    target_edges = [e for e in bm.edges if edge_filter_fn(e)]
+    if target_edges:
+        bmesh.ops.bevel(bm, geom=target_edges, offset=width, segments=segments, profile=profile, affect='EDGES', clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(obj.data)
+    bm.free()
+
+
+# ==============================================================================
+# 1A. 核心底置风扇增压腔 (01A_Core_Fan_Housing: 248.0 x 244.0 x 61.8 mm)
+#     V5.2 重大 DFM 升级:
+#       - 5.0mm 水平风扇安装托板直贴 Z=35 热床打印 -> 100% 彻底零支撑!
+#       - 8颗风扇固定孔内置45°自支撑锥面沉头 (Ø9.0×2.2mm+45°锥+Ø4.6mm通孔):
+#         三模兼容 硅胶减震拉钉 / 原装自攻螺丝 / M4长螺栓, 底面100%平整不凸出!
+#       - 顶部 9.5° 前后各留 8.7mm 实心厚承托台阶 + 4颗M2热熔螺母孔, 完美嵌入平铺打印的 01B Braun格栅!
+# ==============================================================================
+def build_core_upper_plenum(col, mats):
+    bm = bm_wedge_y(X1, X2, Y_FRONT, Y_TOTAL, Z_SPLIT, z_top(Y_FRONT), z_top(Y_TOTAL))
+    obj = create_mesh_obj("01A_Core_Fan_Housing", bm, col, mats["braun_shell"])
+
+    cuts = []
+    # 1) 顶部完全敞开的风扇+稳压腔 (V5.3: 内宽 243.0mm X:88.5..331.5, 内深 122.0mm Y:144.0..266.0, 充分兼容PETG收缩+胶垫公差!)
+    cuts.append(bm_box(
+        X1 + WALL, X2 - WALL,
+        FAN_Y_CENTER - 61.0, FAN_Y_CENTER + 61.0,
+        FAN_Z_BOT, 120.0
+    ))
+    # 2) 5.0mm 水平底置风扇托板上的 双 Ø116mm 圆形进风口 + 8颗45°自支撑三模沉头固定孔!
+    fan_hole_profile = [
+        (4.5, Z_SPLIT - 1.0),   # 贯通底面 Z=35
+        (4.5, Z_SPLIT + 2.2),   # 2.2mm 直壁 Ø9.0 沉头仓
+        (2.3, Z_SPLIT + 4.4),   # 严格 45.0° 自支撑锥面过渡 (dr=2.2, dz=2.2), 彻底杜绝FDM悬空拉丝!
+        (2.3, FAN_Z_BOT + 1.0), # Ø4.6mm 顶段直孔 (兼容硅胶拉钉/KB5风扇自攻钉/M4螺丝)
+    ]
+    for fx in (FAN1_X, FAN2_X):
+        cuts.append(bm_cylinder((fx, FAN_Y_CENTER, Z_SPLIT + FAN_PLATE_T / 2.0), 58.0, FAN_PLATE_T + 4.0, segments=64))
+        for dx in (-FAN_HOLE_PITCH/2, FAN_HOLE_PITCH/2):
+            for dy in (-FAN_HOLE_PITCH/2, FAN_HOLE_PITCH/2):
+                cuts.append(bm_revolved_hole(fx + dx, FAN_Y_CENTER + dy, fan_hole_profile, segments=24))
+
+    # 3) 顶面 01B Braun 格栅板定位阶梯沉台 (沿9.5°顶面法向精准下沉 3.75mm, 四周留 0.35mm PETG黄金装配间隙!)
+    cuts.append(bm_slope_groove_strip(GRILLE_X0 - 0.35, GRILLE_X1 + 0.35, GRILLE_Y0 - 0.35, GRILLE_Y1 + 0.35, depth=GRILLE_THICK + 0.25))
+
+    # 4) 左右侧壁顶面扩压导流豁口 (精准对齐 Y=145..265 及 04A/05A 10.5mm 扩压槽, 0 台阶 0 断头!)
+    cuts.append(bm_slope_groove_strip(X1 - 1.0, X1 + WALL + 1.0, SPREAD_Y0, SPREAD_Y1, depth=10.5))
+    cuts.append(bm_slope_groove_strip(X2 - WALL - 1.0, X2 + 1.0, SPREAD_Y0, SPREAD_Y1, depth=10.5))
+
+    # 5) 跨三段超宽海绵密封槽 — 核心中段前后横槽
+    cuts.append(bm_slope_groove_strip(X1 - 1.0, X2 + 1.0, SEAL_Y0, SEAL_Y0 + GROOVE_W, GROOVE_D))
+    cuts.append(bm_slope_groove_strip(X1 - 1.0, X2 + 1.0, SEAL_Y1 - GROOVE_W, SEAL_Y1, GROOVE_D))
+
+    # 6) 格栅沉台前后实心承托台上 4 颗 M2 热熔螺母孔 (Y=140.0 & 270.0, 100% 坐落在 32~53mm 实心墙体上!)
+    tilt_rad = math.radians(TILT_DEG)
+    grille_screw_xs = (96.5, 323.5)
+    grille_screw_ys = (140.0, 270.0)
+    for gx in grille_screw_xs:
+        for gy in grille_screw_ys:
+            gz = z_top(gy) - GRILLE_THICK - 3.2
+            cuts.append(bm_cylinder((gx, gy, gz), 1.45, 7.5, segments=16, rot_euler=(tilt_rad, 0, 0)))
+
+    # 7) 右侧壁高位过线口 (Y=247..260, Z=66..73.5, 位于风扇顶面之上直通05A主板舱, 13mm短桥免支撑不夹线!)
+    cuts.append(bm_box(X2 - 8.0, X2 + 2.0, CABLE_Y0, CABLE_Y1, CABLE_Z0, CABLE_Z1))
+
+    # 8) 底面 Z=35 六颗对称 M3 热熔螺母孔 (与 02 实心立柱精准对齐, 0撞抽屉 0撞灯槽!)
+    for (mx, my) in CORE_M3_PTS:
+        cuts.append(bm_cylinder((mx, my, Z_SPLIT + 3.2), 2.05, 8.5, segments=24))
+
+    # 9) 落地式免支撑燕尾槽 (Y=104 & Y=286, 0撞风扇 0撞M3立柱)
+    for dy in DOVETAIL_YS:
+        cuts.append(bm_dovetail_y(X1, dy, Z_SPLIT - 0.5, z_top(dy) - 9.0, direction=1, clearance=0.20))
+        cuts.append(bm_dovetail_y(X2, dy, Z_SPLIT - 0.5, z_top(dy) - 9.0, direction=-1, clearance=0.20))
+
+    # 10) 前壁 Y=52 底部敞开式 45° 斜坡加长螺丝刀口袋 (3处对称, 总开口 51mm: 36mm平段+15mm 45°自支撑斜坡, 螺丝刀/球头内六角 10° 顺畅旋拧锁紧07!)
+    for mx in (X1 + 30.0, X_CENTER, X2 - 30.0):
+        cuts.append(bm_screw_pocket(mx, Y_FRONT + 5.0, Y_FRONT + 41.0, Z_SPLIT, Z_SPLIT + 15.0, width=18.0))
+        cuts.append(bm_cylinder((mx, Y_FRONT + 3.0, Z_SPLIT + 8.5), 1.75, 14.0, segments=20, rot_euler=(math.pi/2, 0, 0)))
+
+    apply_bool_list(obj, cuts, 'DIFFERENCE', col)
+
+    # ==========================================================================
+    # 1B. 独立可拆 Braun 理性秩序平行格栅顶盖 (01B_Top_Braun_Grille)
+    #     - 242.4 × 139.9 × 3.5 mm 闭合边框+10列×2段平行格栅, 导出STL自动放平 Z=0 100%免支撑!
+    #     - 装配态与海绵框/双扇 100% 同心于 (210.0, 205.0), 四角4颗M2沉头螺丝稳锁于01A实心前后台阶!
+    # ==========================================================================
+    g_w = GRILLE_X1 - GRILLE_X0                 # 242.4 mm
+    g_len = (GRILLE_Y1 - GRILLE_Y0) / COS_TILT  # 139.92 mm
+    bm_g = bm_box(-g_w / 2.0, g_w / 2.0, -g_len / 2.0, g_len / 2.0, -GRILLE_THICK / 2.0, GRILLE_THICK / 2.0)
+    grille = create_mesh_obj("01B_Top_Braun_Grille", bm_g, col, mats["braun_shell"])
+
+    g_cuts = []
+    # 闭合外框留 左右各11.2mm / 前后各9.8mm 实心边框 (精准框出 120mm 双扇开口, 下面不露台阶!)
+    bar_w = 3.2
+    slot_w = 19.0
+    # 2*(5*19.0 + 4*3.2) + 4.4 = 220.0mm -> 左右边框各 (242.4 - 220.0)/2 = 11.2mm
+    half_len = (g_len - 19.6 - 3.2) / 2.0
+    for i in range(5):
+        rx0 = 2.2 + i * (slot_w + bar_w)
+        lx0 = -rx0 - slot_w
+        for sy0, sy1 in ((-half_len - 1.6, -1.6), (1.6, half_len + 1.6)):
+            g_cuts.append(bm_box(rx0, rx0 + slot_w, sy0, sy1, -GRILLE_THICK, GRILLE_THICK))
+            g_cuts.append(bm_box(lx0, lx0 + slot_w, sy0, sy1, -GRILLE_THICK, GRILLE_THICK))
+    # 四角 4 颗 M2 沉头固定孔 (精准对齐 01A Y=140.2 & 269.8 实心承托台螺孔!)
+    yc_g = (GRILLE_Y0 + GRILLE_Y1) / 2.0
+    for gx_world in grille_screw_xs:
+        for gy_world in grille_screw_ys:
+            lx = gx_world - X_CENTER
+            ly = (gy_world - yc_g) / COS_TILT
+            g_cuts.append(bm_cylinder((lx, ly, 0.0), 1.2, GRILLE_THICK + 4.0, segments=16))
+            g_cuts.append(bm_cylinder((lx, ly, GRILLE_THICK / 2.0 - 0.5), 2.3, 2.0, segments=16))
+    apply_bool_list(grille, g_cuts, 'DIFFERENCE', col)
+
+    # 通过 Object Transform 严格沿 9.5° 顶面法向精准落位至 01A 顶部沉台 (0.00 mm³ 绝对零干涉!)
+    n_slope = Vector((0.0, -math.sin(tilt_rad), math.cos(tilt_rad)))
+    p_top_mid = Vector((X_CENTER, yc_g, z_top(yc_g)))
+    grille.location = p_top_mid - n_slope * (GRILLE_THICK / 2.0 + 0.08)
+    grille.rotation_euler = (tilt_rad, 0.0, 0.0)
+
+    return obj, grille
+
+
+# ==============================================================================
+# 2. 核心下消音进风底座 (02_Core_Lower_Intake_Base: 248.0 x 244.0 x 29.0 mm, V5.3 100% 彻底零支撑重构!)
+#    - 彻底删除顶部 0.2mm 头发丝细梁 (抽屉槽在 Z=35 顶面完全敞开, 由 01A 平整底面封顶!)
+#    - 彻底删除 90° 悬空薄片导轨 -> 升级为「落地实心阶梯导轨墙」(下段厚19.5mm至X=105.5/314.5, 上段缩回99.5/320.5)
+#      * 03 抽屉左右实打实搭在 5.5mm 宽实心平台上, 两侧 0.5mm 导向壁精准限位, 绝不掉落也不悬垂!
+#      * 6 颗 M3 紧固孔全部内嵌在 13.5mm 厚实心侧墙内, 取消孤立细立柱, 抗拧强度暴涨!
+#    - 前壁下进风口升级为 4 道 Braun 跑道形进风窗 (3根8mm落地竖筋把221mm长桥切成4段34mm短桥, 0支撑!)
+# ==============================================================================
+def build_core_lower_base(col, mats):
+    bm = bm_box(X1, X2, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
+    obj = create_mesh_obj("02_Core_Lower_Intake_Base", bm, col, mats["braun_dark"])
+
+    cuts = []
+    # 1) 下层主进风静压腔 (Z=9.0..25.5, 两侧各留 19.5mm 落地实心阶梯导轨墙 X=86..105.5 & 314.5..334!)
+    cuts.append(bm_box(105.5, 314.5, Y_FRONT + 6.0, Y_TOTAL - 6.0, Z_BASE_BOT + BOT_THICK, 25.5))
+    # 2) 上层防尘抽屉滑槽 (Z=25.3..37.0 顶部完全敞开无头发丝细梁! 宽221mm留0.5mm顺滑导向间隙, 后止位Y=281.0!)
+    cuts.append(bm_box(DRAWER_X0 - 0.5, DRAWER_X1 + 0.5, Y_FRONT - 2.0, 281.0, 25.3, Z_SPLIT + 2.0))
+    # 3) 前壁 4 段对称 Braun 跑道形主进风窗 (3根8mm落地竖筋支撑, 单窗平桥仅34mm, 100%零支撑!)
+    for fvx in FRONT_VENT_XS:
+        cuts.append(bm_stadium_y(fvx, Y_FRONT - 2.0, Y_FRONT + 10.0, VENT_Z_CENTER, FRONT_VENT_H, FRONT_VENT_W))
+    # 4) 左右侧 4 道 Braun 跑道形进风窗 (直接贯穿 19.5mm 落地阶梯导轨墙直通中心进风腔, 100%零旁路低于滤网!)
+    for sy_c in (92.0, 142.0, 192.0, 242.0):
+        cuts.append(bm_stadium_x(X1 - 2.0, 107.5, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
+        cuts.append(bm_stadium_x(312.5, X2 + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
+    # 5) 底面双组静音辅助进风槽 (严格对称, 距导轨墙内缘 6.5mm 实体筋; V5.4 已彻底填实底部RGB槽, 底面100%平整贴床!)
+    for bx0, bx1 in [(112.0, 204.0), (216.0, 308.0)]:
+        for by0, by1 in [(90.0, 144.0), (160.0, 214.0), (228.0, 268.0)]:
+            cuts.append(bm_box(bx0, bx1, by0, by1, Z_BASE_BOT - 2.0, Z_BASE_BOT + BOT_THICK + 2.0))
+    # 6) 后止位实心墙 (Y=281..296) 内置 2 颗 Ø6×2mm 磁吸定位槽 (与 03 抽屉背面磁铁精准吸合!)
+    for mx in (DRAWER_X0 + 11.0, DRAWER_X1 - 11.0):
+        cuts.append(bm_cylinder((mx, 281.8, 30.0), 3.125, 2.6, segments=24, rot_euler=(math.pi/2, 0, 0)))
+    # 8) 6 颗内嵌实心侧墙的 45° 自支撑深沉头 M3 过孔 (统一适配标准 M3×16 螺丝, 0支撑 0穿抽屉 0穿灯槽!)
+    m3_hole_profile = [
+        (3.3, Z_BASE_BOT - 1.0),
+        (3.3, 23.0),
+        (1.75, 24.55),
+        (1.75, Z_SPLIT + 1.0),
+    ]
+    for (mx, my) in CORE_M3_PTS:
+        cuts.append(bm_revolved_hole(mx, my, m3_hole_profile, segments=20))
+
+    apply_bool_list(obj, cuts, 'DIFFERENCE', col)
+    return obj
+
+
+# ==============================================================================
+# 3. 零旁路磁吸抽拉防尘滤网抽屉 (03_Dust_Filter_Drawer: 220 x 242 x 9.0 mm, 居中对称!)
+# ==============================================================================
+def build_dust_filter_drawer(col, mats):
+    bm = bm_box(DRAWER_X0, DRAWER_X1, 38.0, 280.0, 25.5, 34.5)
+    obj = create_mesh_obj("03_Dust_Filter_Drawer", bm, col, mats["braun_dark"])
+
+    cuts = []
+    win_xs = [(DRAWER_X0 + 7.0, DRAWER_X0 + 71.0), (DRAWER_X0 + 76.0, DRAWER_X0 + 144.0), (DRAWER_X0 + 149.0, DRAWER_X1 - 7.0)]
+    win_ys = [(68.0, 134.0), (139.0, 205.0), (210.0, 272.0)]
+    for (wx0, wx1) in win_xs:
+        for (wy0, wy1) in win_ys:
+            cuts.append(bm_box(wx0, wx1, wy0, wy1, 23.0, 37.0))
+    cuts.append(bm_box(DRAWER_X0 + 4.0, DRAWER_X1 - 4.0, 64.0, 276.0, 31.0, 37.0))
+    cuts.append(bm_box(X_CENTER - 40.0, X_CENTER + 40.0, 37.0, 50.0, 25.0, 30.0))
+    # 背面 2 颗 Ø6×2mm 磁铁槽 (与 02 后止位墙 Y=281 磁铁推到底自动吸合锁紧!)
+    for mx in (DRAWER_X0 + 11.0, DRAWER_X1 - 11.0):
+        cuts.append(bm_cylinder((mx, 279.2, 30.0), 3.125, 2.6, segments=24, rot_euler=(math.pi/2, 0, 0)))
+
+    apply_bool_list(obj, cuts, 'DIFFERENCE', col)
+    return obj
+
+
+# ==============================================================================
+# 4. 左主托翼 (04A 暖灰白上壳 + 04B 深炭黑底盖: 86.0 x 244.0 mm, 与右翼 100% 等宽镜像对称!)
+# ==============================================================================
+def build_left_wing(col, mats):
+    bm_up = bm_wedge_y(X0, X1, Y_FRONT, Y_TOTAL, Z_SPLIT, z_top(Y_FRONT), z_top(Y_TOTAL))
+    up = create_mesh_obj("04A_Left_Wing_Upper", bm_up, col, mats["braun_shell"])
+
+    # V5.8 Braun 外棱精修 (单次统一 3.2mm 45° 建筑感倒角: 后竖棱 + 顶部外棱同步切出完美斜接角, 与 06/04B 0.00mm无缝贯通, 0非流形 0顶面阶梯纹!)
+    bevel_selected_outer_edges(
+        up,
+        lambda e: all(abs(v.co.x - X0) < 0.01 for v in e.verts) and (
+            all(abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts) or all(v.co.z > 46.0 for v in e.verts)
+        ),
+        width=3.2, segments=1, profile=0.5
+    )
+
+    adds = []
+    for dy in DOVETAIL_YS:
+        adds.append(bm_dovetail_y(X1, dy, Z_SPLIT, z_top(dy) - 9.5, direction=1, clearance=0.0))
+    apply_bool_list(up, adds, 'UNION', col)
+
+    cuts_up = []
+    # 一体 U 型海绵槽左翼段 (左缘严格距 X=0 为 32.0mm!)
+    cuts_up.append(bm_slope_u_groove(SEAL_X0, X1 + 1.0, SEAL_Y0, SEAL_Y1, 'R', col))
+    # 顶面向左扩压导流浅槽 (X: 50..86, Y: 145..265 精确对齐双扇出风区, 宽36mm与右翼镜像对称!)
+    cuts_up.append(bm_slope_groove_strip(SPREAD_L0, SPREAD_L1 + 1.0, SPREAD_Y0, SPREAD_Y1, depth=10.5))
+    # 底面 5 颗 M3 热熔螺母孔 (严格避开前螺丝刀口袋/侧百叶/COB灯槽/TPU脚垫!)
+    for mx, my in LEFT_WING_M3_PTS:
+        cuts_up.append(bm_cylinder((mx, my, Z_SPLIT + 3.2), 2.05, 8.5, segments=20))
+    # 前壁 Y=52 底部敞开式 45° 斜坡加长螺丝刀口袋 (2处对称, 总开口 51mm 至 Y=108, 距(23,117)M3孔留足6.95mm实体墙, 0支撑轻松锁紧06!)
+    for mx in (X0 + 22.0, X1 - 22.0):
+        cuts_up.append(bm_screw_pocket(mx, Y_FRONT + 5.0, Y_FRONT + 41.0, Z_SPLIT, Z_SPLIT + 15.0, width=16.0))
+        cuts_up.append(bm_cylinder((mx, Y_FRONT + 3.0, Z_SPLIT + 7.5), 1.75, 14.0, segments=20, rot_euler=(math.pi/2, 0, 0)))
+
+    apply_bool_list(up, cuts_up, 'DIFFERENCE', col)
+
+    # --- 04B 左翼深炭黑底盖 (86 x 244 x 29 mm, 配 4 道 Braun 跑道形精密百叶侧进风 + 45°自支撑M3沉头!) ---
+    bm_bot = bm_box(X0, X1, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
+    bot = create_mesh_obj("04B_Left_Wing_Bottom", bm_bot, col, mats["braun_dark"])
+    bevel_selected_outer_edges(
+        bot,
+        lambda e: all(abs(v.co.x - X0) < 0.01 and abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts),
+        width=3.2, segments=1, profile=0.5
+    )
+
+    cuts_bot = []
+    for sy_c in (92.0, 142.0, 192.0, 242.0):
+        cuts_bot.append(bm_stadium_x(X0 - 2.0, X1 + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
+    for fy in (74.0, 264.0):
+        cuts_bot.append(bm_box(X0 + 31.0, X0 + 55.0, fy - 12.0, fy + 12.0, Z_BASE_BOT - 1.0, Z_BASE_BOT + 1.5))
+    m3_hole_profile = [
+        (3.3, Z_BASE_BOT - 1.0),
+        (3.3, 23.0),
+        (1.75, 24.55),
+        (1.75, Z_SPLIT + 1.0),
+    ]
+    for mx, my in LEFT_WING_M3_PTS:
+        cuts_bot.append(bm_revolved_hole(mx, my, m3_hole_profile, segments=20))
+    apply_bool_list(bot, cuts_bot, 'DIFFERENCE', col)
+    return up, bot
+
+
+# ==============================================================================
+# 5. 右主电控托翼 (05A 暖灰白上壳 + 05B 深炭黑底盖: 86.0 x 244.0 mm, 与左翼 100% 镜像对称!)
+# ==============================================================================
+def build_right_elec_wing(col, mats):
+    bm_up = bm_wedge_y(X2, X3, Y_FRONT, Y_TOTAL, Z_SPLIT, z_top(Y_FRONT), z_top(Y_TOTAL))
+    up = create_mesh_obj("05A_Right_Elec_Wing_Upper", bm_up, col, mats["braun_shell"])
+
+    # V5.8 Braun 外棱精修 (与 04A 100% 镜像: 单次统一 3.2mm 45° 建筑感倒角, 与 08/05B 0.00mm无缝贯通, 0非流形 0凹台阶!)
+    bevel_selected_outer_edges(
+        up,
+        lambda e: all(abs(v.co.x - X3) < 0.01 for v in e.verts) and (
+            all(abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts) or all(v.co.z > 46.0 for v in e.verts)
+        ),
+        width=3.2, segments=1, profile=0.5
+    )
+
+    adds = []
+    for dy in DOVETAIL_YS:
+        adds.append(bm_dovetail_y(X2, dy, Z_SPLIT, z_top(dy) - 9.5, direction=-1, clearance=0.0))
+    apply_bool_list(up, adds, 'UNION', col)
+
+    cuts_up = []
+    # 电控舱内部空腔 (四壁厚 6.0mm 远离R3.6外角, 宽74mm依然极宽敞容纳52x78 PCB-A, 0非流形!)
+    cuts_up.append(bm_wedge_y(X2 + 6.0, X3 - 6.0, Y_FRONT + 6.0, Y_TOTAL - 6.0, Z_SPLIT - 1.0,
+                              z_top(Y_FRONT + 6.0) - 14.5, z_top(Y_TOTAL - 6.0) - 14.5))
+    # 一体 U 型海绵槽右翼段 (右缘严格距 X=420 为 32.0mm, 与左翼 100% 镜像对称!)
+    cuts_up.append(bm_slope_u_groove(X2 - 1.0, SEAL_X1, SEAL_Y0, SEAL_Y1, 'L', col))
+    # 顶面向右扩压导流浅槽 (X: 334..370, Y: 145..265 精确对齐双扇出风区, 槽底4mm实体封闭绝不串风进PCB!)
+    cuts_up.append(bm_slope_groove_strip(SPREAD_R0 - 1.0, SPREAD_R1, SPREAD_Y0, SPREAD_Y1, depth=10.5))
+    # 左壁高位过线口 (对齐 01A 高位过线口, 在风扇上方直达主板舱, 绝不夹线!)
+    cuts_up.append(bm_box(X2 - 2.0, X2 + 8.0, CABLE_Y0, CABLE_Y1, CABLE_Z0, CABLE_Z1))
+    # 前壁过线槽 + 2颗电控舱内拧紧 08 的 M3 通孔 (Z=48.0mm, 配前部内部螺丝刀操作腔避开海绵槽!)
+    cuts_up.append(bm_box(PCBA_CX - 9.0, PCBA_CX + 9.0, Y_FRONT - 2.0, Y_FRONT + 8.0, Z_SPLIT + 2.0, Z_SPLIT + 10.0))
+    cuts_up.append(bm_box(X2 + 12.0, X3 - 12.0, Y_FRONT + 5.5, Y_FRONT + 30.0, Z_SPLIT - 1.0, 52.5))
+    for mx in (X2 + 22.0, X3 - 22.0):
+        cuts_up.append(bm_cylinder((mx, Y_FRONT + 3.0, Z_SPLIT + 13.0), 1.75, 14.0, segments=20, rot_euler=(math.pi/2, 0, 0)))
+    # 后壁 DC-099 (5.5×2.1mm) 金属螺纹电源母座圆孔: Ø11.2mm 贯通 + 内侧 Ø18.0×3.0mm 圆形减薄沉孔 (局部壁厚降至3.0mm轻松锁螺母!)
+    cuts_up.append(bm_cylinder((PCBA_CX, Y_TOTAL - 3.0, DC099_Z), 5.6, 12.0, segments=48, rot_euler=(math.pi/2, 0, 0)))
+    cuts_up.append(bm_cylinder((PCBA_CX, Y_TOTAL - 5.5, DC099_Z), 9.0, 5.0, segments=48, rot_euler=(math.pi/2, 0, 0)))
+
+    apply_bool_list(up, cuts_up, 'DIFFERENCE', col)
+
+    # 在电控舱底面 Z=35 融合 5 颗贴床实心 M3 热熔螺母座 (Ø8.8×9.5mm, 避开全部3大模块, 0支撑可拧实!)
+    boss_up = [bm_cylinder((mx, my, Z_SPLIT + 4.75), 4.4, 9.5, segments=20) for mx, my in RIGHT_WING_M3_PTS]
+    apply_bool_list(up, boss_up, 'UNION', col)
+    m3_up_holes = [bm_cylinder((mx, my, Z_SPLIT + 3.2), 2.05, 8.5, segments=20) for mx, my in RIGHT_WING_M3_PTS]
+    apply_bool_list(up, m3_up_holes, 'DIFFERENCE', col)
+
+    # --- 05B 右翼深炭黑底盖 (86 x 244 x 32 mm, V5.7 内建 4 颗 58.0×82.0 mm M3 螺柱直装 66×90mm V2.2 扩展母板!) ---
+    bm_bot = bm_box(X2, X3, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
+    bot = create_mesh_obj("05B_Right_Elec_Wing_Bottom", bm_bot, col, mats["braun_dark"])
+    bevel_selected_outer_edges(
+        bot,
+        lambda e: all(abs(v.co.x - X3) < 0.01 and abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts),
+        width=3.2, segments=1, profile=0.5
+    )
+
+    # 融合 4 颗高 3.0mm 的 M3 热熔螺柱 (Ø8.0mm, 孔距严格 58.0 × 82.0 mm, 为母板背面焊脚留足 3.0mm 净空, 100% 零支撑!)
+    pcb_bosses = [
+        bm_cylinder((px, py, Z_SPLIT + CARRIER_STANDOFF_H / 2.0 - 0.25), 4.0, CARRIER_STANDOFF_H + 0.5, segments=24)
+        for (px, py) in CARRIER_M3_PTS
+    ]
+    apply_bool_list(bot, pcb_bosses, 'UNION', col)
+
+    cuts_bot = [
+        # 4 颗 M3×4×4.5 热熔螺母孔 (Ø4.1mm, Z=32.5..39.0, 远离下方 Z=10.5..22.5 侧百叶 10mm 绝不穿孔!)
+        bm_cylinder((px, py, Z_SPLIT + CARRIER_STANDOFF_H - 2.75), 2.05, 6.5, segments=20)
+        for (px, py) in CARRIER_M3_PTS
+    ]
+
+    for sy_c in (92.0, 142.0, 192.0, 242.0):
+        cuts_bot.append(bm_stadium_x(X2 - 2.0, X3 + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
+    for fy in (74.0, 264.0):
+        cuts_bot.append(bm_box(X3 - 55.0, X3 - 31.0, fy - 12.0, fy + 12.0, Z_BASE_BOT - 1.0, Z_BASE_BOT + 1.5))
+    m3_hole_profile = [
+        (3.3, Z_BASE_BOT - 1.0),
+        (3.3, 23.0),
+        (1.75, 24.55),
+        (1.75, Z_SPLIT + 1.0),
+    ]
+    for mx, my in RIGHT_WING_M3_PTS:
+        cuts_bot.append(bm_revolved_hole(mx, my, m3_hole_profile, segments=20))
+    apply_bool_list(bot, cuts_bot, 'DIFFERENCE', col)
+    return up, bot
+
+
+# ==============================================================================
+# 6. 前部对称三段 (86 + 248 + 86 = 420mm)
+#    06 左前感温声学面板 (Braun 6x4 圆形微孔点阵 + 博朗橙状态点!)
+#    07 中前极简进风/抽屉横梁
+#    08 右前精密操控盒 (1.77" 黑化屏 + Braun 橙线 CNC 旋钮!)
+# ==============================================================================
+def build_front_modules(col, mats):
+    slope_rot = (math.pi / 4.0, 0.0, 0.0)
+    n_out = Vector((0.0, -math.sqrt(0.5), math.sqrt(0.5)))
+    t_up = Vector((0.0, math.sqrt(0.5), math.sqrt(0.5)))
+
+    # --- 06 左前段 (86 x 52 x 50 mm, V5.8: 严禁倒角 Y=52 对接棱与 Z=6 底棱! 3.2mm 45° 外斜棱与 04A 无缝贯通 + 45°贴床防卷边!) ---
+    obj_fl = create_mesh_obj("06_Front_Left_Corner", bm_front_console_prism(X0, X1), col, mats["braun_shell"])
+    bevel_selected_outer_edges(
+        obj_fl,
+        lambda e: all(abs(v.co.x - X0) < 0.01 for v in e.verts)
+        and not all(abs(v.co.z - Z_BASE_BOT) < 0.01 for v in e.verts)
+        and not all(abs(v.co.y - Y_FRONT) < 0.01 for v in e.verts),
+        width=3.2, segments=1, profile=0.5
+    )
+    cuts_fl = [
+        # 背面 2 颗 M3 盲孔螺母 (与 04A 底部口袋精确对齐! V5.4 已取消底面RGB槽, 底面100%平整实心!)
+        bm_cylinder((X0 + 22.0, Y_FRONT - 3.0, Z_SPLIT + 7.5), 2.05, 7.0, segments=20, rot_euler=(math.pi/2, 0, 0)),
+        bm_cylinder((X1 - 22.0, Y_FRONT - 3.0, Z_SPLIT + 7.5), 2.05, 7.0, segments=20, rot_euler=(math.pi/2, 0, 0)),
+    ]
+    # Dieter Rams SK4/TP1 标志性 7x4 圆形秩序微孔阵列 (精准居中于 X=43.0, 视觉高度与右侧 1.77" 屏严格齐平!)
+    p_grid_c = Vector((X0 + X_WING / 2.0 - 4.0, CONSOLE_MID_Y, CONSOLE_MID_Z))
+    for gx in range(-3, 4):
+        for gy in range(-1, 3):
+            hp = p_grid_c + Vector((gx * 6.0, 0, 0)) + t_up * ((gy - 0.5) * 6.0)
+            cuts_fl.append(bm_cylinder(hp, 1.5, 10.0, segments=16, rot_euler=slope_rot))
+    # 左侧经典博朗橙色标识圆槽 (Ø6mm x 深1.2mm 嵌饰位, 平衡右侧旋钮视觉重心!)
+    p_badge = Vector((X0 + X_WING - 14.0, CONSOLE_MID_Y, CONSOLE_MID_Z))
+    cuts_fl.append(bm_cylinder(p_badge + n_out * 0.4, 3.2, 3.2, segments=24, rot_euler=slope_rot))
+    apply_bool_list(obj_fl, cuts_fl, 'DIFFERENCE', col)
+
+    # --- 07 中前滤网横梁 (248 x 52 x 50 mm, 方案A: 极简锐角双平行通长直槽, 02内藏深炭黑加强筋不可见, 底面100%实心!) ---
+    obj_fc = create_mesh_obj("07_Front_Center_Bar", bm_front_console_prism(X1, X2), col, mats["braun_shell"])
+    cuts_fc = [
+        bm_box(DRAWER_X0 - 0.5, DRAWER_X1 + 0.5, -2.0, Y_FRONT + 2.0, 25.3, 34.8),
+        bm_box(DRAWER_X0 - 0.5, DRAWER_X1 + 0.5, -2.0, Y_FRONT + 2.0, 10.5, 22.5),
+        # 对称 TPU 防滑挡脚插槽 (距中心 X=210 各 ±60mm!)
+        bm_box(X_CENTER - 80.0, X_CENTER - 40.0, Y_SLOPE_END - 5.0, Y_SLOPE_END + 1.0, Z_FRONT_TOP - 4.0, Z_FRONT_TOP + 3.0),
+        bm_box(X_CENTER + 40.0, X_CENTER + 80.0, Y_SLOPE_END - 5.0, Y_SLOPE_END + 1.0, Z_FRONT_TOP - 4.0, Z_FRONT_TOP + 3.0),
+        # 背面 3 颗对称 M3 盲孔螺母
+        bm_cylinder((X1 + 30.0, Y_FRONT - 3.0, Z_SPLIT + 8.5), 2.05, 7.0, segments=20, rot_euler=(math.pi/2, 0, 0)),
+        bm_cylinder((X_CENTER, Y_FRONT - 3.0, Z_SPLIT + 8.5), 2.05, 7.0, segments=20, rot_euler=(math.pi/2, 0, 0)),
+        bm_cylinder((X2 - 30.0, Y_FRONT - 3.0, Z_SPLIT + 8.5), 2.05, 7.0, segments=20, rot_euler=(math.pi/2, 0, 0)),
+    ]
+    apply_bool_list(obj_fc, cuts_fc, 'DIFFERENCE', col)
+
+    # --- 08 右前精密操控盒 (86 x 52 x 50 mm, V5.8: 正面100%纯平零凹陷支持45°贴床免支撑打印 + 3.2mm 45°外棱与05A无缝贯通!) ---
+    obj_fr = create_mesh_obj("08_Front_Right_Console", bm_front_console_prism(X2, X3), col, mats["braun_shell"])
+    bevel_selected_outer_edges(
+        obj_fr,
+        lambda e: all(abs(v.co.x - X3) < 0.01 for v in e.verts)
+        and not all(abs(v.co.z - Z_BASE_BOT) < 0.01 for v in e.verts)
+        and not all(abs(v.co.y - Y_FRONT) < 0.01 for v in e.verts),
+        width=3.2, segments=1, profile=0.5
+    )
+
+    cuts_fr = []
+    # 严格平行于 45° 前斜面的 5 顶点梯形内腔 (前壁恒定保留 4.2mm 实体绝不穿出正面, V5.9 底板精调为 2.5mm(Z=8.5) 为 1.8" 屏背面 11.3mm 直排针+杜邦头留足弯线净空!)
+    bm_cav08 = bmesh.new()
+    cav_prof_yz = [
+        (4.2, Z_BASE_BOT + 2.5),   # (4.2, 8.5) 距前竖面4.2mm、距底面2.5mm (12+层实心底)
+        (Y_FRONT + 2.0, Z_BASE_BOT + 2.5),
+        (Y_FRONT + 2.0, 43.8),     # 背后滑入窗顶界 Z=43.8 (充分容纳 51.0×30.0 屏幕四孔螺柱, 距 Z=48.2 M3孔留 2.35mm 实心桥)
+        (43.8 - 8.06, 43.8),       # (35.74, 43.8) 严格平行 45° 正面内缩 4.2mm 垂直壁厚!
+        (4.2, 4.2 + 8.06),         # (4.2, 12.26) 与前竖壁平滑相交
+    ]
+    vL08 = [bm_cav08.verts.new((X2 + 3.4, y, z)) for (y, z) in cav_prof_yz]
+    vR08 = [bm_cav08.verts.new((X3 - 3.4, y, z)) for (y, z) in cav_prof_yz]
+    bm_cav08.faces.new(list(reversed(vL08)))
+    bm_cav08.faces.new(vR08)
+    for i in range(len(cav_prof_yz)):
+        j = (i + 1) % len(cav_prof_yz)
+        bm_cav08.faces.new([vL08[i], vL08[j], vR08[j], vR08[i]])
+    bmesh.ops.recalc_face_normals(bm_cav08, faces=bm_cav08.faces)
+    cuts_fr.append(bm_cav08)
+
+    # V5.9 裸屏直装: 正面 100% 纯平零凹陷! 仅保留干净 35.4×28.4mm 视窗通孔 (A.A 35.04×28.03 居中零遮挡!)
+    p_scr = Vector((CONSOLE_SCR_X, CONSOLE_MID_Y, CONSOLE_MID_Z))
+    cuts_fr.append(bm_oriented_box(p_scr, (SCREEN_WIN_W, SCREEN_WIN_H, 16.0), slope_rot))
+
+    # 裸 EC11 编码器面板螺纹直装开孔 (V5.8+: 正面纯平无圆槽! Ø7.2mm 贯通孔 + 内侧 12.4×12.4×2.0mm 防转方槽, 局部壁厚 2.2mm 吃满 M7 螺纹!)
+    p_knob = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z))
+    cuts_fr.append(bm_cylinder(p_knob, 3.6, 18.0, segments=32, rot_euler=slope_rot))
+    cuts_fr.append(bm_oriented_box(p_knob - n_out * 3.45, (12.4, 12.4, 2.5), slope_rot))
+
+    # 背面 2 颗 M3 盲孔螺母 (Z=48.2mm, 与 05A 前壁通孔精准对齐!)
+    for mx in (X2 + 22.0, X3 - 22.0):
+        cuts_fr.append(bm_cylinder((mx, Y_FRONT - 3.0, Z_SPLIT + 13.0), 2.05, 7.0, segments=20, rot_euler=(math.pi/2, 0, 0)))
+
+    apply_bool_list(obj_fr, cuts_fr, 'DIFFERENCE', col)
+
+    # V5.10 1.8" ST7735 裸屏直装 4 颗 M2 热熔螺柱 (51.00 × 30.00 mm 精确孔距, 中心右移 +2.57 mm 至 X=367.37 对齐偏心有效区!)
+    # 装机方向: Pin 1~8 排针朝左(-X, 远离EC11); 柱径 Ø4.5mm (匹配图纸 4.5mm 焊盘外径, 距 45.83mm LCD 玻璃框留 0.33mm 安全避让!)
+    # 柱高精准 2.45mm (-n_out*4.20 -> -n_out*6.65), 贴合 2.25mm LCD 玻璃留 0.20mm 缓冲; 热熔孔深 3.45mm (-n_out*3.20 -> -n_out*6.65), 正面实体 3.20mm!
+    p_scr_boss = Vector((CONSOLE_TFT_PCB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) - n_out * 5.175
+    boss_list = []
+    hole_list = []
+    for dx in (-25.50, 25.50):
+        for dy in (-15.0, 15.0):
+            bp = p_scr_boss + Vector((dx, 0, 0)) + t_up * dy
+            boss_list.append(bm_cylinder(bp, 2.25, 2.95, segments=20, rot_euler=slope_rot))
+            hole_list.append(bm_cylinder(bp - n_out * 0.025, 1.45, 4.0, segments=16, rot_euler=slope_rot))
+    apply_bool_list(obj_fr, boss_list, 'UNION', col)
+    apply_bool_list(obj_fr, hole_list, 'DIFFERENCE', col)
+
+    return obj_fl, obj_fc, obj_fr
+
+
+# ==============================================================================
+# 7. TPU 95A 减震脚垫、前防滑挡脚与高位过线塞 (09_TPU_Feet_and_Stops — V5.4 纯净无RGB版!)
+# ==============================================================================
+def build_tpu_parts(col, mats):
+    tpu_bms = []
+    # 4颗对称脚垫 (X=43 和 X=377, 居中于左右翼!)
+    for fx in (X0 + X_WING/2.0, X2 + X_WING/2.0):
+        for fy in (74.0, 264.0):
+            tpu_bms.append(bm_box(fx - 11.7, fx + 11.7, fy - 11.7, fy + 11.7, 0.0, Z_BASE_BOT + 1.2))
+    # 2颗对称防滑挡脚
+    for sx0, sx1 in [(X_CENTER - 79.7, X_CENTER - 40.3), (X_CENTER + 40.3, X_CENTER + 79.7)]:
+        tpu_bms.append(bm_box(sx0, sx1, Y_SLOPE_END - 4.7, Y_SLOPE_END + 0.7, Z_FRONT_TOP - 3.5, Z_FRONT_TOP + 8.5))
+    # 过线塞 (精确对齐高位过线口 Y=247..260, Z=66..73.5)
+    tpu_bms.append(bm_box(X2 - 2.0, X2 + 2.0, CABLE_Y0 + 0.3, CABLE_Y1 - 0.3, CABLE_Z0 + 0.3, CABLE_Z1 - 0.3))
+
+    obj_tpu = create_mesh_obj("09_TPU_Feet_and_Stops", merge_bms(tpu_bms), col, mats["tpu_black"])
+    return obj_tpu
+
+
+# ==============================================================================
+# 8. 硬件参考件 + Braun 经典点睛元素 (橙色指示点 + 橙色指针线旋钮 + 绝对对称海绵框!)
+# ==============================================================================
+def build_b12e_fan_visual(name, cx, cy, z_bot, col, mats):
+    frame_obj = create_mesh_obj(name + "_Frame", bm_box(cx - 60, cx + 60, cy - 60, cy + 60, z_bot, z_bot + FAN_THICK), col, mats["fan_frame"])
+    apply_bool(frame_obj, bm_cylinder((cx, cy, z_bot + FAN_THICK/2), 56.5, FAN_THICK + 4.0, segments=48), 'DIFFERENCE', col)
+    hub_bm = bm_cylinder((cx, cy, z_bot + FAN_THICK/2), 20.0, 20.0, segments=36)
+    blades = [hub_bm]
+    for i in range(9):
+        ang = i * (2.0 * math.pi / 9.0)
+        bx = cx + math.cos(ang) * 36.0
+        by = cy + math.sin(ang) * 36.0
+        blades.append(bm_oriented_box((bx, by, z_bot + FAN_THICK/2), (35.0, 14.0, 2.2), (0.48, 0.0, ang)))
+    blade_obj = create_mesh_obj(name + "_Rotor", merge_bms(blades), col, mats["fan_blade"])
+    return frame_obj, blade_obj
+
+
+def build_hardware_visuals(col, mats):
+    # 双 B12E 稳稳落于 01A 底置 4mm 水平风扇安装托板之上 (Z=39.1..64.7, 0.0mm³碰撞!)
+    build_b12e_fan_visual("HW_Thermalright_B12E_L", FAN1_X, FAN_Y_CENTER, FAN_Z_BOT + 0.1, col, mats)
+    build_b12e_fan_visual("HW_Thermalright_B12E_R", FAN2_X, FAN_Y_CENTER, FAN_Z_BOT + 0.1, col, mats)
+
+    # 100% 绝对居中对称 356×178 mm 记忆海绵密封框 (中心 X=210.0, 左右距壳边严格各 32.0mm!)
+    tilt_rad = math.radians(TILT_DEG)
+    foam_h = 12.5
+    yc_m = (SEAL_Y0 + SEAL_Y1) / 2.0
+    zc_m = z_top(yc_m) - 1.30 + foam_h / 2.0
+    w_out = SEAL_W - 0.8
+    len_y_out = (SEAL_Y1 - SEAL_Y0 - 1.0) / COS_TILT
+    foam_obj = create_mesh_obj(
+        "HW_Memory_Foam_Seal",
+        bm_oriented_box((X_CENTER, yc_m, zc_m), (w_out, len_y_out, foam_h), (tilt_rad, 0, 0)),
+        col, mats["foam"]
+    )
+    apply_bool(
+        foam_obj,
+        bm_oriented_box((X_CENTER, yc_m, zc_m), (w_out - 29.2, len_y_out - 29.2, foam_h + 6.0), (tilt_rad, 0, 0)),
+        'DIFFERENCE', col
+    )
+
+    create_mesh_obj("HW_Nylon_Dust_Mesh", bm_box(DRAWER_X0 + 4.5, DRAWER_X1 - 4.5, 64.5, 275.5, 31.2, 32.5), col, mats["mesh_filter"])
+
+    # --- V5.10 四合一双路 ARGB 扩展母板实景可视化 (V2.8 66×90mm 锁在 05B 四颗 58×82 M3 螺柱上, 严格对齐 Gerber V2.8 实测坐标, 0 碰撞!) ---
+    z_pcb = Z_SPLIT + CARRIER_STANDOFF_H + 0.05  # 38.05
+    create_mesh_obj("HW_Carrier_PCB_66x90", bm_box(CARRIER_X0, CARRIER_X1, CARRIER_Y0, CARRIER_Y1, z_pcb, z_pcb + 1.6), col, mats["pcb_dark"])
+    # 1) 欣薇 ESP32-S3-N16R8 (单排母 25.40mm, 真实外框 X_pcb=33.53..61.47, Y_pcb=22.70..79.85 -> 3D X=378.53..406.47, Y=184.15..241.30, 天线朝 -Y!)
+    create_mesh_obj("HW_ESP32_S3_DevKitC1", bm_box(CARRIER_X0 + 33.53, CARRIER_X0 + 61.47, CARRIER_Y1 - 79.85, CARRIER_Y1 - 22.70, z_pcb + 10.1, z_pcb + 11.7), col, mats["braun_dark"])
+    create_mesh_obj("HW_ESP32_S3_Module", bm_box(CARRIER_X0 + 38.5, CARRIER_X0 + 56.5, CARRIER_Y1 - 76.0, CARRIER_Y1 - 56.0, z_pcb + 11.75, z_pcb + 15.15), col, mats["metal_silver"])
+    # 2) 欣薇 MINI560 固定5V降压 (V2.8 实测外框 30×18mm 居中(21.20, 29.20) -> X_pcb=12.20..30.20, Y_pcb=14.20..44.20, 距 ESP32 净空 3.33mm!)
+    create_mesh_obj("HW_MINI560_5V_Buck", bm_box(CARRIER_X0 + 12.20, CARRIER_X0 + 30.20, CARRIER_Y1 - 44.20, CARRIER_Y1 - 14.20, z_pcb + 1.7, z_pcb + 7.0), col, mats["pcb_blue"])
+    # 3) 贴片铝电解电容 C1 (470uF/25V Ø10.0×10.5mm, V2.8 坐标 X_pcb=27.40, Y_pcb=6.90) & C4 (470uF/10V Ø6.3×7.7mm, X_pcb=5.20, Y_pcb=17.50)
+    create_mesh_obj("HW_Cap_470uF_25V", bm_cylinder((CARRIER_X0 + 27.40, CARRIER_Y1 - 6.90, z_pcb + 1.7 + 5.25), 5.0, 10.5, segments=28), col, mats["metal_silver"])
+    create_mesh_obj("HW_Cap_470uF_10V", bm_cylinder((CARRIER_X0 + 5.20, CARRIER_Y1 - 17.50, z_pcb + 1.7 + 3.85), 3.15, 7.7, segments=24), col, mats["metal_silver"])
+    # 4) U_LVL SN74AHCT125N DIP-14 + IC座 (横置右下居中 X_pcb=47.50, Y_pcb=11.80, 19.3×9.6×7.0mm, 严密避开双 Type-C 插头下沿!)
+    create_mesh_obj("HW_U_LVL_DIP14", bm_box(CARRIER_X0 + 47.50 - 9.65, CARRIER_X0 + 47.50 + 9.65, CARRIER_Y1 - 11.80 - 4.80, CARRIER_Y1 - 11.80 + 4.80, z_pcb + 1.7, z_pcb + 8.7), col, mats["braun_dark"])
+    # 5) DC-099 (5.5×2.1mm) 金属螺纹圆口电源母座 (外露精致金属圆环 + 内侧 M11 锁紧螺母!)
+    dc_bms = [
+        bm_cylinder((PCBA_CX, Y_TOTAL + 1.3, DC099_Z), 7.0, 2.4, segments=36, rot_euler=(math.pi/2, 0, 0)),
+        bm_cylinder((PCBA_CX, Y_TOTAL - 9.4, DC099_Z), 5.4, 19.0, segments=36, rot_euler=(math.pi/2, 0, 0)),
+        bm_cylinder((PCBA_CX, Y_TOTAL - 4.6, DC099_Z), 7.8, 2.8, segments=6, rot_euler=(math.pi/2, 0, 0)),
+    ]
+    create_mesh_obj("HW_DC099_Power_Jack", merge_bms(dc_bms), col, mats["metal_silver"])
+
+    slope_rot = (math.pi / 4.0, 0.0, 0.0)
+    n_out = Vector((0.0, -math.sqrt(0.5), math.sqrt(0.5)))
+    t_up = Vector((0.0, math.sqrt(0.5), math.sqrt(0.5)))
+
+    # 左侧经典 Braun 橙色徽标圆点 (镶嵌于 06 左前板 Ø6mm 圆槽内, 点睛复古气息!)
+    p_badge = Vector((X0 + X_WING - 14.0, CONSOLE_MID_Y, CONSOLE_MID_Z)) - n_out * 0.4
+    create_mesh_obj("HW_Braun_Orange_Dot", bm_cylinder(p_badge, 2.9, 1.4, segments=24, rot_euler=slope_rot), col, mats["braun_orange"])
+
+    # V5.10 1.8" ST7735 裸屏直装实测模型 (PCB 56.0×35.0×1.2mm 中心右移+2.57mm至 367.37, 贴靠2.45mm M2螺柱 -n_out*6.70..-n_out*7.90, 0碰撞!)
+    p_tft_pcb = Vector((CONSOLE_TFT_PCB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) - n_out * 7.30
+    create_mesh_obj("HW_Xinwei_177_TFT_PCB", bm_oriented_box(p_tft_pcb, (56.0, 35.0, 1.2), slope_rot), col, mats["pcb_blue"])
+    # 裸 EC11 编码器金属本体 (12.0×12.0×6.4mm 严密卡入 -n_out*2.20 防转方槽内, 0碰撞!)
+    p_ec11_body = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) - n_out * 5.45
+    create_mesh_obj("HW_EC11_Bare_Encoder", bm_oriented_box(p_ec11_body, (12.0, 12.0, 6.4), slope_rot), col, mats["metal_silver"])
+
+    # 1.8" ST7735 有效显示区 A.A (35.04×28.03mm 精确居中于视窗 X=364.80, 玻璃正面 -n_out*4.40 紧贴 4.20mm 窗口背面留 0.20mm 防压缓冲, 无亚克力!)
+    p_scr = Vector((CONSOLE_SCR_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) - n_out * 4.40
+    bm_scr = bmesh.new()
+    hw, hh = 35.04 / 2.0, 28.03 / 2.0
+    f = bm_scr.faces.new([
+        bm_scr.verts.new((-hw, -hh, 0.0)), bm_scr.verts.new((hw, -hh, 0.0)),
+        bm_scr.verts.new((hw, hh, 0.0)), bm_scr.verts.new((-hw, hh, 0.0)),
+    ])
+    uv_layer = bm_scr.loops.layers.uv.new("UVMap")
+    for loop, uv in zip(f.loops, [(0,0),(1,0),(1,1),(0,1)]):
+        loop[uv_layer].uv = uv
+    bmesh.ops.transform(bm_scr, matrix=Matrix.Translation(p_scr) @ Euler(slope_rot, 'XYZ').to_matrix().to_4x4(), verts=bm_scr.verts)
+    create_mesh_obj("HW_TFT_177_Display", bm_scr, col, mats["screen_ui"])
+
+    # Ø19×14mm Braun 经典哑光黑 CNC 旋钮 (显式 profile=0.5 圆润顶棱!) + 顶面标志性亮橙色指针刻线!
+    p_knob = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) + n_out * 8.2
+    knob_obj = create_mesh_obj("HW_CNC_Aluminum_Knob", bm_cylinder(p_knob, 9.5, 14.0, segments=48, rot_euler=slope_rot), col, mats["cnc_knob"])
+    bm_k = bmesh.new(); bm_k.from_mesh(knob_obj.data)
+    top_center = p_knob + n_out * 7.0
+    top_edges = [e for e in bm_k.edges if all((v.co - top_center).length < 11.0 for v in e.verts)]
+    if top_edges:
+        bmesh.ops.bevel(bm_k, geom=top_edges, offset=1.0, segments=3, profile=0.5, affect='EDGES', clamp_overlap=True)
+    bm_k.to_mesh(knob_obj.data); bm_k.free()
+    # 旋钮顶面亮橙色指示刻线 (Dieter Rams 灵魂一笔!)
+    p_ind = p_knob + n_out * 7.05 + t_up * 4.2
+    create_mesh_obj("HW_Knob_Orange_Index", bm_oriented_box(p_ind, (1.6, 5.2, 0.4), slope_rot), col, mats["braun_orange"])
+
+
+# ==============================================================================
+# 9. 水密审计 & STL 导出
+# ==============================================================================
+def export_compact_plate_stl(name, bm_list, stl_path, tmp_col):
+    obj = create_mesh_obj("_tmp_plate_" + name, merge_bms(bm_list), tmp_col)
+    bm = bmesh.new(); bm.from_mesh(obj.data)
+    non_manifold = sum(1 for e in bm.edges if not e.is_manifold)
+    vol = bm.calc_volume(); bm.free()
+    dims = obj.dimensions
+    print(f"  {name:<30} | {dims.x:6.1f} x {dims.y:6.1f} x {dims.z:5.1f} mm | non-manifold: {non_manifold} | vol: {vol/1000:6.1f} cm³ | {'PASS' if non_manifold==0 and vol>0 and dims.x<=248 and dims.y<=248 else 'WARN'} (Plate STL)")
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True); bpy.context.view_layer.objects.active = obj
+    bpy.ops.wm.stl_export(filepath=stl_path, export_selected_objects=True, global_scale=1.0, use_scene_unit=False, apply_modifiers=True)
+    me = obj.data
+    bpy.data.objects.remove(obj, do_unlink=True); bpy.data.meshes.remove(me, do_unlink=True)
+
+
+def audit_and_export_stls(printable_objs, tmp_col):
+    print("\n================ V5.4 DIETER RAMS PURE NO-RGB MANIFOLD AUDIT ================")
+    for obj in printable_objs:
+        if obj.name == "09_TPU_Feet_and_Stops":
+            continue
+        bm = bmesh.new(); bm.from_mesh(obj.data); bm.edges.ensure_lookup_table()
+        non_manifold = sum(1 for e in bm.edges if not e.is_manifold)
+        vol = bm.calc_volume(); bm.free()
+        dims = obj.dimensions
+        fits = (dims.x <= 248.5 and dims.y <= 248.5 and dims.z <= 248.5)
+        status = "PASS" if (non_manifold == 0 and vol > 0 and fits) else "WARN"
+        print(f"  {obj.name:<30} | {dims.x:6.1f} x {dims.y:6.1f} x {dims.z:5.1f} mm | non-manifold: {non_manifold} | vol: {vol/1000:6.1f} cm³ | {status}")
+        bpy.ops.object.select_all(action='DESELECT')
+        obj.select_set(True); bpy.context.view_layer.objects.active = obj
+        # 01B 格栅板 & 06/07/08 前脸三件导出 STL 时自动临时旋转放平至最佳打印贴床姿态 (Z=0), 拖进切片软件直接开打!
+        saved_loc = obj.location.copy()
+        saved_rot = obj.rotation_euler.copy()
+        if obj.name == "01B_Top_Braun_Grille":
+            obj.location = Vector((0.0, 0.0, GRILLE_THICK / 2.0))
+            obj.rotation_euler = (0.0, 0.0, 0.0)
+            bpy.context.view_layer.update()
+        elif obj.name in ("06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"):
+            # Rx(+135°): 使 45° 前面板法线 (0,-1/√2,+1/√2) 精准转至 (0,0,-1) 紧贴 Z=0 PEI 热床, 零阶梯纹免支撑!
+            obj.rotation_euler = (3.0 * math.pi / 4.0, 0.0, 0.0)
+            obj.location = Vector((0.0, 0.0, 0.0))
+            bpy.context.view_layer.update()
+            world_verts = [obj.matrix_world @ v.co for v in obj.data.vertices]
+            min_x = min(v.x for v in world_verts)
+            min_y = min(v.y for v in world_verts)
+            min_z = min(v.z for v in world_verts)
+            obj.location = Vector((-min_x, -min_y, -min_z))
+            bpy.context.view_layer.update()
+        bpy.ops.wm.stl_export(filepath=os.path.join(STL_DIR, f"{obj.name}.stl"),
+                              export_selected_objects=True, global_scale=1.0, use_scene_unit=False, apply_modifiers=True)
+        if obj.name in ("01B_Top_Braun_Grille", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"):
+            obj.location = saved_loc
+            obj.rotation_euler = saved_rot
+            bpy.context.view_layer.update()
+
+    tpu_plate = [
+        bm_box(0, 23.4, 0, 23.4, 0, 7.2),
+        bm_box(30, 53.4, 0, 23.4, 0, 7.2),
+        bm_box(60, 83.4, 0, 23.4, 0, 7.2),
+        bm_box(90, 113.4, 0, 23.4, 0, 7.2),
+        bm_box(0, 39.4, 34, 39.4, 0, 12.0),
+        bm_box(48, 87.4, 34, 39.4, 0, 12.0),
+        bm_box(96, 113.4, 34, 41.9, 0, 4.0),
+    ]
+    export_compact_plate_stl("09_TPU_Feet_and_Stops", tpu_plate, os.path.join(STL_DIR, "09_TPU_Feet_and_Stops.stl"), tmp_col)
+    print("=============================================================================\n")
+
+
+# ==============================================================================
+# 10. 博朗博物馆级棚拍灯光 + 视口自动聚焦校准 + 多角度渲染
+# ==============================================================================
+def configure_all_viewports():
+    """确保用户打开 .blend 瞬间居中看到完整 Braun 大师版机身 (MEMORY 铁律!)"""
+    col_s = bpy.data.collections.get('04_Studio_Setup')
+    if col_s:
+        for o in col_s.objects:
+            if o.name != 'StudioCam':
+                o.hide_viewport = True
+    center = Vector((X_CENTER, 148.0, 48.0))
+    eye = Vector((610.0, -350.0, 340.0))
+    rot_q = (center - eye).to_track_quat('-Z', 'Y')
+    for scr in bpy.data.screens:
+        for area in scr.areas:
+            if area.type == 'VIEW_3D':
+                sp = area.spaces.active
+                sp.clip_start = 1.0
+                sp.clip_end = 25000.0
+                sp.shading.type = 'SOLID'
+                sp.shading.color_type = 'MATERIAL'
+                sp.shading.show_cavity = True
+                sp.shading.show_object_outline = True
+                r3d = sp.region_3d
+                r3d.view_perspective = 'PERSP'
+                r3d.view_location = center
+                r3d.view_distance = 680.0
+                r3d.view_rotation = rot_q
+
+
+def setup_studio(col_studio):
+    scene = bpy.context.scene
+    scene.render.engine = 'CYCLES'
+    scene.cycles.device = 'CPU'
+    scene.cycles.samples = 48
+    scene.cycles.use_denoising = True
+    scene.cycles.max_bounces = 6
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 800
+    scene.render.image_settings.file_format = 'PNG'
+    scene.view_settings.view_transform = 'AgX' if 'AgX' in [i.identifier for i in scene.view_settings.bl_rna.properties['view_transform'].enum_items] else 'Standard'
+    scene.view_settings.exposure = -0.15
+
+    # Dieter Rams 经典德系极简影棚 (暖中灰柔光画廊风, 极度衬托暖灰白+石墨黑+博朗橙!)
+    world = bpy.data.worlds.new("BraunGalleryWorld")
+    scene.world = world
+    if not world.node_tree:
+        world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background")
+    if bg:
+        bg.inputs[0].default_value = (0.14, 0.142, 0.148, 1.0)
+        bg.inputs[1].default_value = 0.55
+
+    # 深暖灰胡桃/石板桌面 (接住温暖琥珀底光!)
+    floor_mat = make_pbr_mat("Gallery_Slate_Desk", (0.11, 0.112, 0.118), metallic=0.02, roughness=0.44)
+    create_mesh_obj("Studio_Desk_Floor", bm_box(-600, 1000, -600, 1000, -4.0, 0.0), col_studio, floor_mat)
+
+    def add_area_light(name, loc, target, energy, sx, sy, col=(1,1,1)):
+        ld = bpy.data.lights.new(name, type='AREA')
+        ld.energy = energy; ld.shape = 'RECTANGLE'; ld.size = sx; ld.size_y = sy; ld.color = col
+        lo = bpy.data.objects.new(name, ld)
+        link_obj(lo, col_studio)
+        lo.location = Vector(loc)
+        lo.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
+        lo.visible_camera = False
+
+    add_area_light("Key_Light", (560, -300, 500), (X_CENTER, 150, 52), 2800000, 420, 300, (1.0, 0.985, 0.96))
+    add_area_light("Fill_Light", (-280, -200, 360), (X_CENTER, 150, 52), 1200000, 460, 340, (0.92, 0.95, 1.0))
+    add_area_light("Rim_Light", (X_CENTER, 660, 400), (X_CENTER, 150, 55), 2200000, 540, 200, (1.0, 0.97, 0.92))
+
+    cd = bpy.data.cameras.new("StudioCam")
+    cd.lens = 50.0; cd.clip_start = 1.0; cd.clip_end = 5000.0
+    cam = bpy.data.objects.new("StudioCam", cd)
+    link_obj(cam, col_studio)
+    scene.camera = cam
+    return cam
+
+
+def render_view(cam, loc, target, lens, filepath):
+    cam.data.lens = lens
+    cam.location = Vector(loc)
+    cam.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat('-Z', 'Y').to_euler()
+    bpy.context.scene.render.filepath = filepath
+    bpy.ops.render.render(write_still=True)
+
+
+# ==============================================================================
+# 8B. 原生 3D 工程尺寸标注层 (05_Dimensions_CAD — 免插件、打开即见、大纲一键开关、0影响STL!)
+# ==============================================================================
+def _bm_segment_bar(p0, p1, thickness=1.0):
+    v = p1 - p0
+    L = v.length
+    if L < 1e-4:
+        return bmesh.new()
+    mid = (p0 + p1) * 0.5
+    q = v.normalized().to_track_quat('X', 'Z')
+    bm = bm_box(-L / 2.0, L / 2.0, -thickness / 2.0, thickness / 2.0, -thickness / 2.0, thickness / 2.0)
+    bmesh.ops.transform(bm, matrix=Matrix.Translation(mid) @ q.to_matrix().to_4x4(), verts=bm.verts)
+    return bm
+
+
+def _bm_arrow(tip, dir_vec, plane_normal, length=5.0, width=2.8, thick=1.0):
+    d = dir_vec.normalized()
+    n = plane_normal.normalized()
+    s = n.cross(d).normalized()
+    base = tip - d * length
+    p_l = base + s * (width / 2.0)
+    p_r = base - s * (width / 2.0)
+    h = n * (thick / 2.0)
+    bm = bmesh.new()
+    v_top = [bm.verts.new(tip + h), bm.verts.new(p_l + h), bm.verts.new(p_r + h)]
+    v_bot = [bm.verts.new(tip - h), bm.verts.new(p_l - h), bm.verts.new(p_r - h)]
+    bm.faces.new(v_top)
+    bm.faces.new(list(reversed(v_bot)))
+    for i in range(3):
+        j = (i + 1) % 3
+        bm.faces.new([v_top[i], v_bot[i], v_bot[j], v_top[j]])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def add_cad_dim(name, p0, p1, offset_vec, label, col, mat, plane_normal=(0, 0, 1),
+                text_rot=(0, 0, 0), text_size=11.0, text_shift=None, bar_t=1.0):
+    p0 = Vector(p0); p1 = Vector(p1); off = Vector(offset_vec)
+    n = Vector(plane_normal).normalized()
+    a = p0 + off
+    b = p1 + off
+    off_dir = off.normalized() if off.length > 1e-4 else Vector((0, 1, 0))
+    d_dir = (b - a).normalized()
+
+    parts = []
+    # 两条尺寸界线 (留2mm起点间隙, 外伸4mm)
+    if off.length > 4.0:
+        parts.append(_bm_segment_bar(p0 + off_dir * 2.0, a + off_dir * 4.0, bar_t * 0.75))
+        parts.append(_bm_segment_bar(p1 + off_dir * 2.0, b + off_dir * 4.0, bar_t * 0.75))
+    # 尺寸主线 + 双向箭头
+    parts.append(_bm_segment_bar(a, b, bar_t))
+    parts.append(_bm_arrow(a, -d_dir, n, length=5.2, width=3.0, thick=bar_t))
+    parts.append(_bm_arrow(b, d_dir, n, length=5.2, width=3.0, thick=bar_t))
+
+    create_mesh_obj(f"DIM_Line_{name}", merge_bms(parts), col, mat)
+
+    # 3D 工程数值文字
+    tc = bpy.data.curves.new(name=f"DIM_Txt_{name}", type='FONT')
+    tc.body = label
+    tc.align_x = 'CENTER'
+    tc.align_y = 'CENTER'
+    tc.size = text_size
+    tc.extrude = 0.35
+    to = bpy.data.objects.new(f"DIM_Txt_{name}", tc)
+    link_obj(to, col)
+    shift = Vector(text_shift) if text_shift is not None else (off_dir * (text_size * 0.78))
+    to.location = (a + b) * 0.5 + shift
+    to.rotation_euler = text_rot
+    to.data.materials.append(mat)
+    return to
+
+
+def build_cad_dimensions(col, mats):
+    """构建完整、清晰、无重叠的 3D CAD 工程尺寸标注层 (含俯视全尺寸 + 侧视高度/倾角)"""
+    m_main = mats["cad_dim"]
+    m_sub = mats["cad_dim_sub"]
+    z_plan = 104.0  # 统一浮于整机最高点(96.8mm)上方 7.2mm, 正俯视与3D视角均无遮挡!
+
+    # 1) 整机总宽 420.0 mm & 三段镜像对称宽 86.0 / 248.0 / 86.0 (位于后缘外侧)
+    add_cad_dim("Total_W", (X0, Y_TOTAL, z_plan), (X3, Y_TOTAL, z_plan), (0, 48, 0),
+                "420.0 mm (TOTAL W)", col, m_main, text_size=13.0, text_shift=(0, 10, 0), bar_t=1.2)
+    add_cad_dim("Wing_L_W", (X0, Y_TOTAL, z_plan), (X1, Y_TOTAL, z_plan), (0, 20, 0),
+                "86.0", col, m_main, text_size=11.0, text_shift=(0, 8.5, 0))
+    add_cad_dim("Core_W", (X1, Y_TOTAL, z_plan), (X2, Y_TOTAL, z_plan), (0, 20, 0),
+                "248.0 (01A / 02 CORE)", col, m_main, text_size=11.5, text_shift=(0, 8.5, 0))
+    add_cad_dim("Wing_R_W", (X2, Y_TOTAL, z_plan), (X3, Y_TOTAL, z_plan), (0, 20, 0),
+                "86.0", col, m_main, text_size=11.0, text_shift=(0, 8.5, 0))
+
+    # 2) 整机总深 296.0 mm & 前后分段 52.0 / 244.0 (位于左侧外缘)
+    rot_y = (0, 0, math.pi / 2.0)
+    add_cad_dim("Total_D", (X0, 0, z_plan), (X0, Y_TOTAL, z_plan), (-52, 0, 0),
+                "296.0 mm (TOTAL D)", col, m_main, text_rot=rot_y, text_size=13.0, text_shift=(-11, 0, 0), bar_t=1.2)
+    add_cad_dim("Front_D", (X0, 0, z_plan), (X0, Y_FRONT, z_plan), (-22, 0, 0),
+                "52.0", col, m_main, text_rot=rot_y, text_size=10.5, text_shift=(-9, 0, 0))
+    add_cad_dim("Main_D", (X0, Y_FRONT, z_plan), (X0, Y_TOTAL, z_plan), (-22, 0, 0),
+                "244.0 (MAIN)", col, m_main, text_rot=rot_y, text_size=11.0, text_shift=(-9, 0, 0))
+
+    # 3) 超宽对称记忆海绵框 356.0 × 178.0 mm + 左右对称边距 32.0 mm
+    add_cad_dim("Foam_W", (SEAL_X0, SEAL_Y0, z_plan), (SEAL_X1, SEAL_Y0, z_plan), (0, -24, 0),
+                "356.0 (FOAM SEAL W)", col, m_sub, text_size=11.0, text_shift=(0, -9, 0))
+    add_cad_dim("Foam_Margin_L", (X0, SEAL_Y0, z_plan), (SEAL_X0, SEAL_Y0, z_plan), (0, -24, 0),
+                "32.0", col, m_sub, text_size=9.5, text_shift=(0, -9, 0))
+    add_cad_dim("Foam_Margin_R", (SEAL_X1, SEAL_Y0, z_plan), (X3, SEAL_Y0, z_plan), (0, -24, 0),
+                "32.0", col, m_sub, text_size=9.5, text_shift=(0, -9, 0))
+    add_cad_dim("Foam_D", (SEAL_X1, SEAL_Y0, z_plan), (SEAL_X1, SEAL_Y1, z_plan), (54, 0, 0),
+                "178.0 (FOAM D)", col, m_sub, text_rot=rot_y, text_size=11.0, text_shift=(10, 0, 0))
+
+    # 4) V5.3 双 B12E 风扇腔净空 243.0 × 122.0 mm (放宽PETG收缩公差!) & 前抽屉宽 220.0 mm
+    add_cad_dim("Fan_Cavity_W", (X1 + WALL, 144.0, z_plan), (X2 - WALL, 144.0, z_plan), (0, -84, 0),
+                "243.0 (FAN CAVITY W | 2x120)", col, m_sub, text_size=10.5, text_shift=(0, -9, 0))
+    add_cad_dim("Fan_Cavity_D", (X2 - WALL, 144.0, z_plan), (X2 - WALL, 266.0, z_plan), (150, 0, 0),
+                "122.0 (FAN D)", col, m_sub, text_rot=rot_y, text_size=10.5, text_shift=(10, 0, 0))
+    add_cad_dim("Drawer_W", (DRAWER_X0, 0, z_plan), (DRAWER_X1, 0, z_plan), (0, -26, 0),
+                "220.0 (DUST DRAWER W)", col, m_main, text_size=11.0, text_shift=(0, -9, 0))
+
+    # 5) 侧视高度与倾角标注 (竖立在右侧 X=432, 3D 旋转查看高度与9.5°倾角一目了然!)
+    rot_yz = (math.pi / 2.0, 0, math.pi / 2.0)
+    add_cad_dim("Front_H", (X3, Y_SLOPE_END, 0.0), (X3, Y_SLOPE_END, Z_FRONT_TOP), (18, 0, 0),
+                "54.0", col, m_main, plane_normal=(1, 0, 0), text_rot=rot_yz, text_size=10.0, text_shift=(0, -14, 0))
+    add_cad_dim("Rear_H", (X3, Y_TOTAL, 0.0), (X3, Y_TOTAL, z_top(Y_TOTAL)), (18, 0, 0),
+                "96.8", col, m_main, plane_normal=(1, 0, 0), text_rot=rot_yz, text_size=10.0, text_shift=(0, 14, 0))
+    add_cad_dim("Split_Z", (X3, 100.0, 0.0), (X3, 100.0, Z_SPLIT), (18, 0, 0),
+                "Z=35.0 | 9.5°", col, m_sub, plane_normal=(1, 0, 0), text_rot=rot_yz, text_size=9.5, text_shift=(0, 22, 0))
+
+
+def main():
+    clear_scene()
+    col_petg = make_collection("01_Printable_PETG")
+    col_tpu = make_collection("02_Printable_TPU")
+    col_hw = make_collection("03_Hardware_Reference_Visual")
+    col_studio = make_collection("04_Studio_Setup")
+    col_dim = make_collection("05_Dimensions_CAD")
+
+    mats = create_materials()
+
+    p01a, p01b = build_core_upper_plenum(col_petg, mats)
+    p02 = build_core_lower_base(col_petg, mats)
+    p03 = build_dust_filter_drawer(col_petg, mats)
+    p04a, p04b = build_left_wing(col_petg, mats)
+    p05a, p05b = build_right_elec_wing(col_petg, mats)
+    p06, p07, p08 = build_front_modules(col_petg, mats)
+    p09 = build_tpu_parts(col_tpu, mats)
+
+    build_hardware_visuals(col_hw, mats)
+    build_cad_dimensions(col_dim, mats)
+
+    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a, p05b, p06, p07, p08, p09]
+    audit_and_export_stls(printable_objs, col_studio)
+
+    cam = setup_studio(col_studio)
+    configure_all_viewports()
+
+    blend_path = os.path.join(OUT_DIR, "legion_pressure_cooler.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+
+    if os.environ.get("SKIP_RENDER") == "1":
+        print("SKIP_RENDER=1 set. V5.4 Dieter Rams Pure No-RGB Blend & 12 STLs saved.")
+        return
+
+    # 1) 隐藏尺寸层 -> 渲染 V5.8 主视角、08纯平前控特写、外侧45°倒角零台阶验收特写、后背DC-099视角!
+    for o in col_dim.objects:
+        o.hide_render = True
+    render_view(cam, (565, -350, 250), (X_CENTER, 130, 46), 48.0, os.path.join(RENDER_DIR, "01_hero_front_right.png"))
+    render_view(cam, (430, -140, 128), (377, 22, 34), 68.0, os.path.join(RENDER_DIR, "02_console_closeup.png"))
+    render_view(cam, (610, 190, 115), (415, 175, 58), 62.0, os.path.join(RENDER_DIR, "17_side_chamfer_closeup.png"))
+    render_view(cam, (485, 535, 165), (355, 290, 48), 55.0, os.path.join(RENDER_DIR, "03_rear_dc099_view.png"))
+
+    # 2) 右翼 V5.10 四合一扩展母板装机图 (14_right_wing_modular_layout.png — 展示 05B 四颗58×82 M3螺柱直装 66×90 V2.8 母板 + ESP32-S3 + MINI560 + C1/C4 + U_LVL DIP-14 + DC-099!)
+    keep_rw = {"05B_Right_Elec_Wing_Bottom", "HW_Carrier_PCB_66x90", "HW_MINI560_5V_Buck",
+               "HW_ESP32_S3_DevKitC1", "HW_ESP32_S3_Module", "HW_Cap_470uF_25V",
+               "HW_Cap_470uF_10V", "HW_U_LVL_DIP14", "HW_DC099_Power_Jack"}
+    for cname in ("01_Printable_PETG", "02_Printable_TPU", "03_Hardware_Reference_Visual"):
+        for o in bpy.data.collections[cname].objects:
+            o.hide_render = (o.name not in keep_rw)
+    render_view(cam, (550, 20, 225), (378, 215, 44), 50.0, os.path.join(RENDER_DIR, "14_right_wing_modular_layout.png"))
+
+    # 3) 01A ↔ 05A 扩宽 18.0 × 8.5 mm 双PWM+双ARGB高位过线口验收图 (16_cable_passthrough_18x8_5.png)
+    for cname in ("01_Printable_PETG", "02_Printable_TPU", "03_Hardware_Reference_Visual"):
+        for o in bpy.data.collections[cname].objects:
+            o.hide_render = (o.name != "01A_Core_Fan_Housing")
+    render_view(cam, (490, 110, 145), (334, 245, 68), 55.0, os.path.join(RENDER_DIR, "16_cable_passthrough_18x8_5.png"))
+
+    print("V5.10 DIETER RAMS 1.8-INCH ST7735 BARE-TFT PRECISION EDITION ALL DONE!")
+
+
+if __name__ == "__main__":
+    main()

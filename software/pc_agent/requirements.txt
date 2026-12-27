@@ -1,0 +1,6 @@
+# Default HTTP push + LibreHardwareMonitor Remote Web Server / PowerShell WMI
+# uses ONLY Python 3.9+ standard library — ZERO pip packages required!
+#
+# Install optional packages below only if you switch transport to mqtt or serial:
+# paho-mqtt>=2.0.0
+# pyserial>=3.5

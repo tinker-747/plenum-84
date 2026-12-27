@@ -1,0 +1,19 @@
+﻿Designator,Mid X,Mid Y,Layer,Rotation
+D_TVS,19.2mm,10.3mm,Top,90
+C4,5.2mm,17.5mm,Top,270
+C1,27.4mm,6.9mm,Top,270
+R_G1,19.4mm,58.6mm,Top,0
+R_FG1,19.4mm,55.1mm,Top,0
+R_G2,26.8mm,58.6mm,Top,0
+R_FG2,26.8mm,55.1mm,Top,0
+R_D1,19.4mm,48.1mm,Top,0
+R_D2,26.8mm,48.1mm,Top,0
+C2,26.8mm,77.8mm,Top,0
+C3,26.8mm,74.2mm,Top,0
+C5,39.88mm,19.4mm,Top,0
+F1,19.2mm,4mm,Top,90
+R_P1,19.4mm,51.6mm,Top,0
+R_P2,26.8mm,51.6mm,Top,0
+D_5V,34.5mm,17.5mm,Top,270
+R_A1,46.5mm,19.4mm,Top,180
+R_A2,53.12mm,19.4mm,Top,180

@@ -1,0 +1,19 @@
+# macOS / Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Blender auto-backups & generated texture
+*.blend1
+*.blend2
+lvgl_ui_preview.png
+
+# Video renders excluded from Git
+renders/*.mp4
+*.mp4
+
+# PlatformIO & Python build/cache/local secrets
+software/firmware/.pio/
+__pycache__/
+*.pyc
+software/pc_agent/config.json
