@@ -93,7 +93,8 @@ def build_assembly_animation():
     g_wings_up = ["04A_Left_Wing_Upper", "05A_Right_Elec_Wing_Upper", "HW_DC099_Power_Jack"]
     g_front_shell = ["06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "HW_Braun_Orange_Dot"]
     g_console_back = ["HW_Xinwei_177_TFT_PCB", "HW_TFT_177_Display", "HW_EC11_Bare_Encoder"]
-    g_console_front = ["HW_CNC_Aluminum_Knob", "HW_Knob_Orange_Index"]
+    g_console_front_world = ["HW_Knob_Orange_Index"]
+    g_console_knob = ["10_EC11_Braun_Knob"]
     g_pcba = ["HW_Carrier_PCB_66x90", "HW_MINI560_5V_Buck", "HW_ESP32_S3_DevKitC1",
               "HW_ESP32_S3_Module", "HW_Cap_470uF_25V", "HW_Cap_470uF_10V", "HW_U_LVL_DIP14"]
     g_bottoms = ["02_Core_Lower_Intake_Base", "04B_Left_Wing_Bottom", "05B_Right_Elec_Wing_Bottom"]
@@ -129,20 +130,31 @@ def build_assembly_animation():
     key_loc(g_wings_up, 36, (0, 0, -85))
     key_loc(g_wings_up, 60, (0, 0, 0))
 
-    # Step 3 (F62~92): 右前操控盒完成屏/PCB-B/亚克力/CNC旋钮前后夹装 -> 前脸三段沿 +Y 平贴合拢
-    key_vis(g_front_shell + g_console_back + g_console_front, 1, False)
-    key_vis(g_front_shell + g_console_back + g_console_front, 62, True)
+    # Step 3 (F62~92): 右前操控盒完成屏/EC11/3D打印博朗旋钮前后夹装 -> 前脸三段沿 +Y 平贴合拢
+    key_vis(g_front_shell + g_console_back + g_console_front_world + g_console_knob, 1, False)
+    key_vis(g_front_shell + g_console_back + g_console_front_world + g_console_knob, 62, True)
     key_loc(g_front_shell, 62, (0, -75, 0))
     key_loc(g_front_shell, 76, (0, -75, 0))
     key_loc(g_front_shell, 92, (0, 0, 0))
 
-    # PCB-B 与 TFT 沿 -Y 从 08 背后安装窗水平滑入 (08 底面4mm全封闭无穿孔!)
+    # PCB-B 与 TFT 沿 -Y 从 08 背后安装窗水平滑入
     key_loc(g_console_back, 62, (0, -75 + 34, 0))
     key_loc(g_console_back, 76, (0, -75, 0))
     key_loc(g_console_back, 92, (0, 0, 0))
-    key_loc(g_console_front, 62, Vector((0, -75, 0)) + n_out * 28.0)
-    key_loc(g_console_front, 76, (0, -75, 0))
-    key_loc(g_console_front, 92, (0, 0, 0))
+    key_loc(g_console_front_world, 62, Vector((0, -75, 0)) + n_out * 28.0)
+    key_loc(g_console_front_world, 76, (0, -75, 0))
+    key_loc(g_console_front_world, 92, (0, 0, 0))
+    # 10_EC11_Braun_Knob 具有非零原位 location, 必须基于原位做增量动画!
+    knob_obj = bpy.data.objects.get("10_EC11_Braun_Knob")
+    if knob_obj:
+        k_base = knob_obj.location.copy()
+        for f, delta in [
+            (62, Vector((0, -75, 0)) + n_out * 28.0),
+            (76, Vector((0, -75, 0))),
+            (92, Vector((0, 0, 0))),
+        ]:
+            knob_obj.location = k_base + delta
+            knob_obj.keyframe_insert(data_path="location", frame=f)
 
     # Step 4 (F94~120): PCB-A 先落位 05B 螺柱 -> 三块深炭黑底盖 (02+04B+05B) 沿 +Z 平整封底顶死燕尾!
     key_vis(g_pcba + g_bottoms, 1, False)
@@ -249,7 +261,7 @@ def run_dynamic_collision_audit(scene):
         (10,  ["HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_R_Frame"], ["01A_Core_Fan_Housing"], "Step1a 双扇顶装落入01A托板"),
         (27,  ["01B_Top_Braun_Grille"], ["01A_Core_Fan_Housing", "HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_R_Frame"], "Step1b 01B平铺格栅板落位"),
         (48,  ["04A_Left_Wing_Upper", "05A_Right_Elec_Wing_Upper"], ["01A_Core_Fan_Housing", "HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_R_Frame"], "Step2 燕尾竖直滑入"),
-        (69,  ["HW_Xinwei_177_TFT_PCB", "HW_EC11_Bare_Encoder", "HW_CNC_Aluminum_Knob"], ["08_Front_Right_Console"], "Step3a 操控盒裸屏直装1.8寸ST7735与裸EC11"),
+        (69,  ["HW_Xinwei_177_TFT_PCB", "HW_EC11_Bare_Encoder", "10_EC11_Braun_Knob"], ["08_Front_Right_Console"], "Step3a 操控盒裸屏直装1.8寸ST7735与EC11博朗旋钮"),
         (84,  ["06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"], ["01A_Core_Fan_Housing", "04A_Left_Wing_Upper", "05A_Right_Elec_Wing_Upper"], "Step3b 前脸三段推贴合拢"),
         (113, ["02_Core_Lower_Intake_Base", "04B_Left_Wing_Bottom", "05B_Right_Elec_Wing_Bottom", "HW_Carrier_PCB_66x90", "HW_ESP32_S3_DevKitC1", "HW_MINI560_5V_Buck", "HW_Cap_470uF_25V", "HW_Cap_470uF_10V", "HW_U_LVL_DIP14"], ["01A_Core_Fan_Housing", "04A_Left_Wing_Upper", "05A_Right_Elec_Wing_Upper", "07_Front_Center_Bar"], "Step4 底盖与66x90 V2.8扩展母板同步封底"),
         (150, ["03_Dust_Filter_Drawer"], ["01A_Core_Fan_Housing", "02_Core_Lower_Intake_Base", "07_Front_Center_Bar"], "Step6 防尘抽屉水平滑入"),

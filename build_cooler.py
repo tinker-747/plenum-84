@@ -140,7 +140,7 @@ SCREEN_WIN_W = 35.4
 SCREEN_WIN_H = 28.4
 CONSOLE_SCR_X = X2 + 30.8        # 364.8 (有效显示区 A.A 35.04×28.03 居中于视窗, 左右视觉间距极均衡!)
 CONSOLE_TFT_PCB_X = CONSOLE_SCR_X + 2.57  # 367.37 (Pin1~8朝左远离EC11; 补偿 1.8" 有效区向排针端偏心 2.57mm! PCB占 339.37..395.37, 左余1.97mm, 右距EC11余2.43mm!)
-CONSOLE_KNOB_X = X2 + 70.0       # 404.0 (裸EC11 12.4×12.4占 397.8..410.2, Ø19旋钮占 394.5..413.5黄金间距!)
+CONSOLE_KNOB_X = X2 + 70.0       # 404.0 (裸EC11 12.4×12.4占 397.8..410.2, Ø20博朗旋钮占 394.0..414.0黄金间距, 距右倒角留2.8mm纯平边!)
 
 # 前部抽拉防尘抽屉 (居中于 X=210.0, 宽 220mm -> X: 100..320)
 DRAWER_X0 = X_CENTER - 110.0     # 100.0
@@ -1112,6 +1112,79 @@ def build_tpu_parts(col, mats):
 
 
 # ==============================================================================
+# 7B. 10_EC11_Braun_Knob — 迪特·拉姆斯 36 细竖纹 3D 打印旋钮 (V5.15, 100% 零支撑!)
+#     严格按用户实拍 20mm 半轴 EC11 (Ø6.0 / D扁 4.5 / SW 0.4±0.2mm / M7螺母+平垫片)
+#     与装机实测露出高度 15.5mm 精确设计:
+#       - 外形: Ø20.0 × H 18.0 mm (底面防象脚 0.35mm 45° 倒角 + 下光环 + 36道 0.28mm 细竖纹 + 顶面 1.2mm 45° 直倒角 + 1.4×5.8×0.75mm 博朗凹槽指示线)
+#       - 装配悬空缝: 1.20 mm (静态完全罩住 M7 螺母+垫片, 顶高 19.2mm 彻底盖住 15.5mm 半轴; 按下 0.4±0.2mm 开关行程仍余 0.60mm 绝不蹭壳!)
+#       - 底部螺母避让腔: Ø15.0 × 2.50 mm (涵盖 h=1.2..3.7mm + 45° 锥面至 h=4.25mm 仍宽于 Ø12.7mm S11 螺母, 绝不蹭螺母与垫片!)
+#       - 100% 免支撑内部结构: Ø15.0 -> Ø6.28 (44.7°圆锥) -> D扁 4.74mm (43.9°自引导斜面) -> 5.8mm 精密直段 -> z=14.30mm 盲孔止位 (4.74mm 微桥零塌陷!)
+# ==============================================================================
+def build_ec11_knob(col, mats):
+    N = 216
+    thetas = [2.0 * math.pi * i / N for i in range(N)]
+
+    def circle_pts(r, z):
+        return [(r * math.cos(th), r * math.sin(th), z) for th in thetas]
+
+    def flute_pts(z, r_outer=10.00, depth=0.28, n_flutes=36):
+        pts = []
+        for th in thetas:
+            r = r_outer - (depth * 0.5) * (1.0 - math.cos(n_flutes * th))
+            pts.append((r * math.cos(th), r * math.sin(th), z))
+        return pts
+
+    def d_shaft_pts(z, r=3.14, y_flat=1.60):
+        # Ø6.28 mm × 4.74 mm 扁宽 (针对 0.4mm 喷嘴 FDM 内孔收缩 ~0.20mm 补偿, 实打匹配 Ø6.0×4.5mm 半轴紧配!)
+        return [(r * math.cos(th), min(r * math.sin(th), y_flat), z) for th in thetas]
+
+    # 从盲孔顶 (z=14.30) -> 内腔下沿 (z=0.00) -> 外壳底沿 (z=0.00) -> 外壳顶沿 (z=18.00) 单一连续闭环放样, 数学保证 0 非流形边!
+    rings_xyz = [
+        d_shaft_pts(14.30, r=3.14, y_flat=1.60),   # 内盲孔止位顶 (装到 15.5mm 轴顶自动留 1.20mm 悬浮按压缝!)
+        d_shaft_pts(8.50,  r=3.14, y_flat=1.60),   # 5.80mm 精密 D 轴直段
+        circle_pts(3.14,   6.90),                  # 1.60mm 43.9° 自支撑 D 扁引导斜面
+        circle_pts(7.50,   2.50),                  # 4.40mm 44.7° 自支撑圆锥过渡
+        circle_pts(7.50,   0.00),                  # Ø15.0mm 螺母+垫片避让底腔口
+        circle_pts(9.65,   0.00),                  # 底面贴床环 (115.8mm² 稳固贴床 + 0.35mm 防象脚倒角)
+        circle_pts(10.00,  0.35),                  # 下光环起
+        circle_pts(10.00,  2.20),                  # 下光环止 / 竖纹渐入起
+        flute_pts(2.80,    10.00, 0.28, 36),       # 36 道博朗细竖纹下端
+        flute_pts(15.80,   10.00, 0.28, 36),       # 36 道博朗细竖纹上端
+        circle_pts(10.00,  16.40),                 # 竖纹渐出止
+        circle_pts(10.00,  16.80),                 # 顶面 1.20mm 45° 建筑感直倒角起
+        circle_pts(8.80,   18.00),                 # 顶面平顶外沿
+    ]
+
+    bm = bmesh.new()
+    v_rings = [[bm.verts.new(p) for p in ring] for ring in rings_xyz]
+    # 盲孔平顶封口 (4.74mm 极短微桥)
+    bm.faces.new(list(reversed(v_rings[0])))
+    # 连续管壁/底环/外壁四边形带
+    for r_idx in range(len(v_rings) - 1):
+        r0 = v_rings[r_idx]
+        r1 = v_rings[r_idx + 1]
+        for i in range(N):
+            j = (i + 1) % N
+            bm.faces.new([r0[i], r0[j], r1[j], r1[i]])
+    # 顶面平顶封口
+    bm.faces.new(v_rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+    knob_obj = create_mesh_obj("10_EC11_Braun_Knob", bm, col, mats["braun_dark"])
+
+    # 顶面博朗标志性内凹指示槽 (1.40 × 5.80 × 深 0.75 mm, 中心 y=+4.40 对齐 D 扁面, 槽底留 2.95mm 实心壁!)
+    groove_bm = bm_box(-0.70, 0.70, 1.50, 7.30, 17.25, 19.00)
+    apply_bool(knob_obj, groove_bm, 'DIFFERENCE', col)
+
+    # 摆放到 08 前控面板真实装配位置 (沿 +n_out 悬浮 1.20mm, +Y 指示槽朝 12 点方向!)
+    slope_rot = (math.pi / 4.0, 0.0, 0.0)
+    n_out = Vector((0.0, -math.sqrt(0.5), math.sqrt(0.5)))
+    knob_obj.location = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) + n_out * 1.20
+    knob_obj.rotation_euler = slope_rot
+    return knob_obj
+
+
+# ==============================================================================
 # 8. 硬件参考件 + Braun 经典点睛元素 (橙色指示点 + 橙色指针线旋钮 + 绝对对称海绵框!)
 # ==============================================================================
 def build_b12e_fan_visual(name, cx, cy, z_bot, col, mats):
@@ -1203,18 +1276,9 @@ def build_hardware_visuals(col, mats):
     bmesh.ops.transform(bm_scr, matrix=Matrix.Translation(p_scr) @ Euler(slope_rot, 'XYZ').to_matrix().to_4x4(), verts=bm_scr.verts)
     create_mesh_obj("HW_TFT_177_Display", bm_scr, col, mats["screen_ui"])
 
-    # Ø19×14mm Braun 经典哑光黑 CNC 旋钮 (显式 profile=0.5 圆润顶棱!) + 顶面标志性亮橙色指针刻线!
-    p_knob = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) + n_out * 8.2
-    knob_obj = create_mesh_obj("HW_CNC_Aluminum_Knob", bm_cylinder(p_knob, 9.5, 14.0, segments=48, rot_euler=slope_rot), col, mats["cnc_knob"])
-    bm_k = bmesh.new(); bm_k.from_mesh(knob_obj.data)
-    top_center = p_knob + n_out * 7.0
-    top_edges = [e for e in bm_k.edges if all((v.co - top_center).length < 11.0 for v in e.verts)]
-    if top_edges:
-        bmesh.ops.bevel(bm_k, geom=top_edges, offset=1.0, segments=3, profile=0.5, affect='EDGES', clamp_overlap=True)
-    bm_k.to_mesh(knob_obj.data); bm_k.free()
-    # 旋钮顶面亮橙色指示刻线 (Dieter Rams 灵魂一笔!)
-    p_ind = p_knob + n_out * 7.05 + t_up * 4.2
-    create_mesh_obj("HW_Knob_Orange_Index", bm_oriented_box(p_ind, (1.6, 5.2, 0.4), slope_rot), col, mats["braun_orange"])
+    # 旋钮顶面凹槽内嵌博朗橙指示条视觉参考件 (位于 10_EC11_Braun_Knob 1.4×5.8×0.75mm 凹槽内全向让位 0.10mm, 0 碰撞; 实物可用博朗橙漆笔填色!)
+    p_ind = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) + n_out * (1.20 + 17.60) + t_up * 4.40
+    create_mesh_obj("HW_Knob_Orange_Index", bm_oriented_box(p_ind, (1.20, 5.60, 0.50), slope_rot), col, mats["braun_orange"])
 
 
 # ==============================================================================
@@ -1266,9 +1330,14 @@ def audit_and_export_stls(printable_objs, tmp_col):
             min_z = min(v.z for v in world_verts)
             obj.location = Vector((-min_x, -min_y, -min_z))
             bpy.context.view_layer.update()
+        elif obj.name == "10_EC11_Braun_Knob":
+            # 旋钮底面正立放平至 Z=0 (0..18mm), 零旋转零支撑直接开打!
+            obj.location = Vector((0.0, 0.0, 0.0))
+            obj.rotation_euler = (0.0, 0.0, 0.0)
+            bpy.context.view_layer.update()
         bpy.ops.wm.stl_export(filepath=os.path.join(STL_DIR, f"{obj.name}.stl"),
                               export_selected_objects=True, global_scale=1.0, use_scene_unit=False, apply_modifiers=True)
-        if obj.name in ("01B_Top_Braun_Grille", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"):
+        if obj.name in ("01B_Top_Braun_Grille", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob"):
             obj.location = saved_loc
             obj.rotation_euler = saved_rot
             bpy.context.view_layer.update()
@@ -1514,11 +1583,12 @@ def main():
     p05a, p05b = build_right_elec_wing(col_petg, mats)
     p06, p07, p08 = build_front_modules(col_petg, mats)
     p09 = build_tpu_parts(col_tpu, mats)
+    p10 = build_ec11_knob(col_petg, mats)
 
     build_hardware_visuals(col_hw, mats)
     build_cad_dimensions(col_dim, mats)
 
-    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a, p05b, p06, p07, p08, p09]
+    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a, p05b, p06, p07, p08, p09, p10]
     audit_and_export_stls(printable_objs, col_studio)
 
     cam = setup_studio(col_studio)
@@ -1528,7 +1598,7 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
     if os.environ.get("SKIP_RENDER") == "1":
-        print("SKIP_RENDER=1 set. V5.4 Dieter Rams Pure No-RGB Blend & 12 STLs saved.")
+        print("SKIP_RENDER=1 set. V5.15 Dieter Rams Pure No-RGB Blend & 13 STLs saved.")
         return
 
     # 1) 隐藏尺寸层 -> 渲染 V5.8 主视角、08纯平前控特写、外侧45°倒角零台阶验收特写、后背DC-099视角!
