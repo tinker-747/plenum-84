@@ -1049,13 +1049,13 @@ def build_front_modules(col, mats):
     # 四边全闭环 3.0mm 实心框架, 全部 4 颗 M2 孔烙铁/螺丝刀 90° 垂直畅通直达, 切片开"仅在打印板上"树状支撑即可干净托住后横梁!
     cuts_fr.append(bm_box(X2 + 3.4, X3 - 3.4, 10.0, 42.0, Z_BASE_BOT - 1.5, Z_BASE_BOT + 3.6))
 
-    # V5.14 按用户实测修正 (实测液晶框 46.9×34.5mm, 四孔中心距 51.50×31.00mm, EC11 浅槽 0.50mm):
+    # V5.14 按用户实测修正 (实测液晶框 46.9×34.5mm, 四孔中心距 51.50×31.00mm, EC11 浅槽 0.50mm, 扩大 Pin1~8 引脚槽):
     # 1) 液晶玻璃局部下沉槽放宽至 47.40×35.20 mm (比实测 46.9×34.5 富余 +0.50/+0.70 mm 抵消打印收缩, 外壁保持 2.00mm!)
-    # 2) Pin 1~8 正面焊点避让槽 (3.40×21.60×1.40 mm, 距外表面留 2.80mm 实心壁, 彻底防排针焊锡顶歪 PCB!)
+    # 2) Pin 1~8 正面焊点/引脚避让槽扩大至 4.40×24.20×1.80 mm (居中 dx=-26.75, 距外表面留 2.40mm 实心壁, PCB 正面净空达 2.05mm!)
     p_tft_center = Vector((CONSOLE_TFT_PCB_X, CONSOLE_MID_Y, CONSOLE_MID_Z))
     cuts_fr.append(bm_oriented_box(p_tft_center - n_out * 3.30, (47.40, 35.20, 2.60), slope_rot))
-    p_pin_relief = p_tft_center + Vector((-26.50, 0.0, 0.0)) - n_out * 3.70
-    cuts_fr.append(bm_oriented_box(p_pin_relief, (3.40, 21.60, 1.80), slope_rot))
+    p_pin_relief = p_tft_center + Vector((-26.75, 0.0, 0.0)) - n_out * 3.50
+    cuts_fr.append(bm_oriented_box(p_pin_relief, (4.40, 24.20, 2.20), slope_rot))
 
     # V5.14 裸屏直装: 正面 100% 纯平零凹陷! 仅保留干净 35.4×28.4mm 视窗通孔 (A.A 35.04×28.03 居中, 视窗井深 2.20mm!)
     p_scr = Vector((CONSOLE_SCR_X, CONSOLE_MID_Y, CONSOLE_MID_Z))
