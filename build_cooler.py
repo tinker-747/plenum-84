@@ -1172,16 +1172,23 @@ def build_ec11_knob(col, mats):
 
     knob_obj = create_mesh_obj("10_EC11_Braun_Knob", bm, col, mats["braun_dark"])
 
-    # 顶面博朗标志性内凹指示槽 (1.40 × 5.80 × 深 0.75 mm, 中心 y=+4.40 对齐 D 扁面, 槽底留 2.95mm 实心壁!)
-    groove_bm = bm_box(-0.70, 0.70, 1.50, 7.30, 17.25, 19.00)
+    # 顶面博朗标志性齐平双色镶嵌槽 (1.40 × 5.80 × 深 0.80 mm: 0.16mm层高正好5层 / 0.20mm正好4层, 橙色实心不透黑底, 槽底留 2.90mm 实心壁!)
+    groove_bm = bm_box(-0.70, 0.70, 1.50, 7.30, 17.20, 19.00)
     apply_bool(knob_obj, groove_bm, 'DIFFERENCE', col)
 
-    # 摆放到 08 前控面板真实装配位置 (沿 +n_out 悬浮 1.20mm, +Y 指示槽朝 12 点方向!)
+    # 配套 AMS 双色齐平博朗橙嵌块 (与凹槽 0.00mm 无缝契合, 顶面 Z=18.00mm 与炭黑本体严格齐平, 双色打印熔融一体!)
+    inlay_bm = bm_box(-0.70, 0.70, 1.50, 7.30, 17.20, 18.00)
+    inlay_obj = create_mesh_obj("10_EC11_Braun_Knob_Orange_Inlay", inlay_bm, col, mats["braun_orange"])
+
+    # 摆放到 08 前控面板真实装配位置 (沿 +n_out 悬浮 1.20mm, +Y 指示线朝 12 点方向!)
     slope_rot = (math.pi / 4.0, 0.0, 0.0)
     n_out = Vector((0.0, -math.sqrt(0.5), math.sqrt(0.5)))
-    knob_obj.location = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) + n_out * 1.20
+    base_loc = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) + n_out * 1.20
+    knob_obj.location = base_loc
     knob_obj.rotation_euler = slope_rot
-    return knob_obj
+    inlay_obj.location = base_loc
+    inlay_obj.rotation_euler = slope_rot
+    return knob_obj, inlay_obj
 
 
 # ==============================================================================
@@ -1276,9 +1283,7 @@ def build_hardware_visuals(col, mats):
     bmesh.ops.transform(bm_scr, matrix=Matrix.Translation(p_scr) @ Euler(slope_rot, 'XYZ').to_matrix().to_4x4(), verts=bm_scr.verts)
     create_mesh_obj("HW_TFT_177_Display", bm_scr, col, mats["screen_ui"])
 
-    # 旋钮顶面凹槽内嵌博朗橙指示条视觉参考件 (位于 10_EC11_Braun_Knob 1.4×5.8×0.75mm 凹槽内全向让位 0.10mm, 0 碰撞; 实物可用博朗橙漆笔填色!)
-    p_ind = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) + n_out * (1.20 + 17.60) + t_up * 4.40
-    create_mesh_obj("HW_Knob_Orange_Index", bm_oriented_box(p_ind, (1.20, 5.60, 0.50), slope_rot), col, mats["braun_orange"])
+    # (博朗橙指示线已升级为可打印双色齐平嵌件 10_EC11_Braun_Knob_Orange_Inlay, 归入 01_Printable_PETG!)
 
 
 # ==============================================================================
@@ -1296,6 +1301,79 @@ def export_compact_plate_stl(name, bm_list, stl_path, tmp_col):
     bpy.ops.wm.stl_export(filepath=stl_path, export_selected_objects=True, global_scale=1.0, use_scene_unit=False, apply_modifiers=True)
     me = obj.data
     bpy.data.objects.remove(obj, do_unlink=True); bpy.data.meshes.remove(me, do_unlink=True)
+
+
+def export_knob_dualcolor_3mf(knob_obj, inlay_obj, out_3mf_path):
+    """导出标准 Core 3MF v1.2.3 双色多零件装配体 (Bambu Studio / OrcaSlicer 直接双击导入为单对象双零件并带炭黑+博朗橙色标!)"""
+    import zipfile
+
+    def mesh_to_3mf_xml(obj, obj_id, name, pindex):
+        bm = bmesh.new()
+        bm.from_mesh(obj.data)
+        bmesh.ops.triangulate(bm, faces=bm.faces[:])
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.verts.ensure_lookup_table()
+        bm.faces.ensure_lookup_table()
+        v_lines = [f'          <vertex x="{v.co.x:.5f}" y="{v.co.y:.5f}" z="{v.co.z:.5f}" />' for v in bm.verts]
+        t_lines = []
+        for f in bm.faces:
+            vs = [v.index for v in f.verts]
+            t_lines.append(f'          <triangle v1="{vs[0]}" v2="{vs[1]}" v3="{vs[2]}" pid="1" pindex="{pindex}" />')
+        bm.free()
+        return (
+            f'    <object id="{obj_id}" name="{name}" type="model" pid="1" pindex="{pindex}">\n'
+            f'      <mesh>\n'
+            f'        <vertices>\n' + "\n".join(v_lines) + '\n        </vertices>\n'
+            f'        <triangles>\n' + "\n".join(t_lines) + '\n        </triangles>\n'
+            f'      </mesh>\n'
+            f'    </object>'
+        )
+
+    obj2_xml = mesh_to_3mf_xml(knob_obj, 2, "10_EC11_Braun_Knob_Body", 0)
+    obj3_xml = mesh_to_3mf_xml(inlay_obj, 3, "10_EC11_Braun_Knob_Orange_Inlay", 1)
+
+    model_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n'
+        '  <metadata name="Title">10_EC11_Braun_Knob_AMS_DualColor</metadata>\n'
+        '  <metadata name="Designer">Plenum-84 / Mesh</metadata>\n'
+        '  <resources>\n'
+        '    <basematerials id="1">\n'
+        '      <base name="Braun_Anthracite" displaycolor="#222428" />\n'
+        '      <base name="Braun_Orange" displaycolor="#E85A1B" />\n'
+        '    </basematerials>\n'
+        f'{obj2_xml}\n'
+        f'{obj3_xml}\n'
+        '    <object id="4" name="10_EC11_Braun_Knob_DualColor" type="model">\n'
+        '      <components>\n'
+        '        <component objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 0" />\n'
+        '        <component objectid="3" transform="1 0 0 0 1 0 0 0 1 0 0 0" />\n'
+        '      </components>\n'
+        '    </object>\n'
+        '  </resources>\n'
+        '  <build>\n'
+        '    <item objectid="4" transform="1 0 0 0 1 0 0 0 1 0 0 0" />\n'
+        '  </build>\n'
+        '</model>\n'
+    )
+    content_types_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n'
+        '  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml" />\n'
+        '  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml" />\n'
+        '</Types>\n'
+    )
+    rels_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\n'
+        '  <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" />\n'
+        '</Relationships>\n'
+    )
+    with zipfile.ZipFile(out_3mf_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types_xml)
+        zf.writestr("_rels/.rels", rels_xml)
+        zf.writestr("3D/3dmodel.model", model_xml)
+    print(f"  Exported Bambu AMS Dual-Color 3MF: {out_3mf_path}")
 
 
 def audit_and_export_stls(printable_objs, tmp_col):
@@ -1330,14 +1408,14 @@ def audit_and_export_stls(printable_objs, tmp_col):
             min_z = min(v.z for v in world_verts)
             obj.location = Vector((-min_x, -min_y, -min_z))
             bpy.context.view_layer.update()
-        elif obj.name == "10_EC11_Braun_Knob":
-            # 旋钮底面正立放平至 Z=0 (0..18mm), 零旋转零支撑直接开打!
+        elif obj.name in ("10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay"):
+            # 旋钮本体与博朗橙齐平嵌块在共享局部坐标系下正立放平至 Z=0 (本体 0..18mm, 嵌块 17.20..18.00mm), 双选拖入拓竹自动精确对齐!
             obj.location = Vector((0.0, 0.0, 0.0))
             obj.rotation_euler = (0.0, 0.0, 0.0)
             bpy.context.view_layer.update()
         bpy.ops.wm.stl_export(filepath=os.path.join(STL_DIR, f"{obj.name}.stl"),
                               export_selected_objects=True, global_scale=1.0, use_scene_unit=False, apply_modifiers=True)
-        if obj.name in ("01B_Top_Braun_Grille", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob"):
+        if obj.name in ("01B_Top_Braun_Grille", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay"):
             obj.location = saved_loc
             obj.rotation_euler = saved_rot
             bpy.context.view_layer.update()
@@ -1583,13 +1661,14 @@ def main():
     p05a, p05b = build_right_elec_wing(col_petg, mats)
     p06, p07, p08 = build_front_modules(col_petg, mats)
     p09 = build_tpu_parts(col_tpu, mats)
-    p10 = build_ec11_knob(col_petg, mats)
+    p10, p10_inlay = build_ec11_knob(col_petg, mats)
 
     build_hardware_visuals(col_hw, mats)
     build_cad_dimensions(col_dim, mats)
 
-    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a, p05b, p06, p07, p08, p09, p10]
+    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a, p05b, p06, p07, p08, p09, p10, p10_inlay]
     audit_and_export_stls(printable_objs, col_studio)
+    export_knob_dualcolor_3mf(p10, p10_inlay, os.path.join(STL_DIR, "10_EC11_Braun_Knob_AMS_DualColor.3mf"))
 
     cam = setup_studio(col_studio)
     configure_all_viewports()
