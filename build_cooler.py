@@ -1031,8 +1031,8 @@ def build_front_modules(col, mats):
     cav_prof_yz = [
         (4.2, Z_BASE_BOT + 3.0),   # (4.2, 9.0) 距前竖面4.2mm、底面闭环桁架框厚 3.0mm (15层实心!)
         (Y_FRONT + 2.0, Z_BASE_BOT + 3.0),
-        (Y_FRONT + 2.0, 43.8),     # 背后滑入窗顶界 Z=43.8 (充分容纳 51.0×30.0 屏幕四孔螺柱, 距 Z=48.2 M3孔留 2.35mm 实心桥)
-        (43.8 - 8.06, 43.8),       # (35.74, 43.8) 严格平行 45° 正面内缩 4.2mm 垂直壁厚!
+        (Y_FRONT + 2.0, 44.35),    # V5.14 背后滑入窗顶界微抬至 Z=44.35 (适配实测 31mm 上下孔距+35.2mm玻璃槽+烙铁净空, 距 Z=48.0 M3孔仍留 1.60mm 实心桥!)
+        (44.35 - 8.06, 44.35),     # (36.29, 44.35) 严格平行 45° 正面内缩 4.2mm 垂直壁厚!
         (4.2, 4.2 + 8.06),         # (4.2, 12.26) 与前竖壁平滑相交
     ]
     vL08 = [bm_cav08.verts.new((X2 + 3.4, y, z)) for (y, z) in cav_prof_yz]
@@ -1049,21 +1049,22 @@ def build_front_modules(col, mats):
     # 四边全闭环 3.0mm 实心框架, 全部 4 颗 M2 孔烙铁/螺丝刀 90° 垂直畅通直达, 切片开"仅在打印板上"树状支撑即可干净托住后横梁!
     cuts_fr.append(bm_box(X2 + 3.4, X3 - 3.4, 10.0, 42.0, Z_BASE_BOT - 1.5, Z_BASE_BOT + 3.6))
 
-    # V5.11 方案 A: 1.8" 屏近表直装 — 1) 液晶玻璃局部下沉槽 (46.50×33.60 mm 居中于 PCB X=367.37, 外壁由 4.20mm 削薄至 2.00mm, 0悬垂免支撑!)
-    # 2) Pin 1~8 正面焊点避让槽 (3.4×21.6×1.4 mm, 距外表面留 2.80mm 实心壁, 彻底防排针焊锡顶歪 PCB!)
+    # V5.14 按用户实测修正 (实测液晶框 46.9×34.5mm, 四孔中心距 51.50×31.00mm, EC11 浅槽 0.50mm):
+    # 1) 液晶玻璃局部下沉槽放宽至 47.40×35.20 mm (比实测 46.9×34.5 富余 +0.50/+0.70 mm 抵消打印收缩, 外壁保持 2.00mm!)
+    # 2) Pin 1~8 正面焊点避让槽 (3.40×21.60×1.40 mm, 距外表面留 2.80mm 实心壁, 彻底防排针焊锡顶歪 PCB!)
     p_tft_center = Vector((CONSOLE_TFT_PCB_X, CONSOLE_MID_Y, CONSOLE_MID_Z))
-    cuts_fr.append(bm_oriented_box(p_tft_center - n_out * 3.30, (46.50, 33.60, 2.60), slope_rot))
+    cuts_fr.append(bm_oriented_box(p_tft_center - n_out * 3.30, (47.40, 35.20, 2.60), slope_rot))
     p_pin_relief = p_tft_center + Vector((-26.50, 0.0, 0.0)) - n_out * 3.70
     cuts_fr.append(bm_oriented_box(p_pin_relief, (3.40, 21.60, 1.80), slope_rot))
 
-    # V5.11 裸屏直装: 正面 100% 纯平零凹陷! 仅保留干净 35.4×28.4mm 视窗通孔 (A.A 35.04×28.03 居中, 视窗井深由 4.40mm 减半至 2.20mm!)
+    # V5.14 裸屏直装: 正面 100% 纯平零凹陷! 仅保留干净 35.4×28.4mm 视窗通孔 (A.A 35.04×28.03 居中, 视窗井深 2.20mm!)
     p_scr = Vector((CONSOLE_SCR_X, CONSOLE_MID_Y, CONSOLE_MID_Z))
     cuts_fr.append(bm_oriented_box(p_scr, (SCREEN_WIN_W, SCREEN_WIN_H, 16.0), slope_rot))
 
-    # 裸 EC11 编码器面板螺纹直装开孔 (V5.8+: 正面纯平无圆槽! Ø7.2mm 贯通孔 + 内侧 12.4×12.4×2.0mm 防转方槽, 局部壁厚 2.2mm 吃满 M7 螺纹!)
+    # 裸 EC11 编码器面板螺纹直装开孔 (V5.14: 内侧防转方槽改浅至 0.50mm [d=3.70..4.20], 正面保留 3.70mm 实心强壁!)
     p_knob = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z))
     cuts_fr.append(bm_cylinder(p_knob, 3.6, 18.0, segments=32, rot_euler=slope_rot))
-    cuts_fr.append(bm_oriented_box(p_knob - n_out * 3.45, (12.4, 12.4, 2.5), slope_rot))
+    cuts_fr.append(bm_oriented_box(p_knob - n_out * 4.45, (12.4, 12.4, 1.50), slope_rot))
 
     # 背面 2 颗 M3 盲孔螺母 (Z=48.2mm, 与 05A 前壁通孔精准对齐!)
     for mx in (X2 + 22.0, X3 - 22.0):
@@ -1071,17 +1072,16 @@ def build_front_modules(col, mats):
 
     apply_bool_list(obj_fr, cuts_fr, 'DIFFERENCE', col)
 
-    # V5.11 方案 A: 1.8" ST7735 四颗低矮 M2 热熔螺柱 (51.00 × 30.00 mm 精确孔距, 中心 X=367.37 对齐 +2.57mm 偏心!)
-    # 装机方向: Pin 1~8 排针朝左(-X); 柱径 Ø4.4mm (距 46.50mm 玻璃槽边缘留 0.05mm 无悬边, 距 45.83mm 玻璃留 0.38mm!)
-    # 柱高由 2.45mm 降至 0.25mm (-n_out*4.20 -> -n_out*4.45), 贴合 2.25mm 屏厚+2.00mm薄壁+0.20mm缓冲!
-    # 热熔盲孔深 3.20mm (-n_out*1.25 -> -n_out*4.45), 正面保留 1.25mm 防烫印实心壁, 兼容常规 M2×3.0 热熔螺母 + M2×4 螺丝!
+    # V5.14 1.8" ST7735 四颗低矮 M2 热熔螺柱 (严格按实测更新为 51.50 × 31.00 mm 中心距, dx=±25.75, dy=±15.50!)
+    # 装机方向: Pin 1~8 排针朝左(-X); 柱径 Ø4.04mm (r=2.02, 距 47.40mm 玻璃槽边缘留净隙无悬边!)
+    # 柱高 0.25mm (-n_out*4.20 -> -n_out*4.45), 贴合 2.25mm 屏厚+2.00mm薄壁+0.20mm缓冲; 盲孔深 3.20mm (正面留 1.25mm 实心壁)!
     p_scr_boss = p_tft_center - n_out * 4.075
     boss_list = []
     hole_list = []
-    for dx in (-25.50, 25.50):
-        for dy in (-15.0, 15.0):
+    for dx in (-25.75, 25.75):
+        for dy in (-15.50, 15.50):
             bp = p_scr_boss + Vector((dx, 0, 0)) + t_up * dy
-            boss_list.append(bm_cylinder(bp, 2.20, 0.75, segments=20, rot_euler=slope_rot))
+            boss_list.append(bm_cylinder(bp, 2.02, 0.75, segments=20, rot_euler=slope_rot))
             hp = p_tft_center + Vector((dx, 0, 0)) + t_up * dy - n_out * 3.15
             hole_list.append(bm_cylinder(hp, 1.45, 3.80, segments=16, rot_euler=slope_rot))
     # V5.13 后底横梁内侧 L 型隐藏加强筋 (Y=48.5..52.0 × Z=8.5..12.0 贯通 X=337..417, 外观看不见, 将后闭环横梁抗弯刚度提升 8 倍!)
@@ -1185,8 +1185,8 @@ def build_hardware_visuals(col, mats):
     # V5.11 方案 A: 1.8" ST7735 裸屏近表直装实测模型 (PCB 56.0×35.0×1.2mm 贴靠 0.25mm 矮螺柱 -n_out*4.50..-n_out*5.70, 0碰撞!)
     p_tft_pcb = Vector((CONSOLE_TFT_PCB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) - n_out * 5.10
     create_mesh_obj("HW_Xinwei_177_TFT_PCB", bm_oriented_box(p_tft_pcb, (56.0, 35.0, 1.2), slope_rot), col, mats["pcb_blue"])
-    # 裸 EC11 编码器金属本体 (12.0×12.0×6.4mm 严密卡入 -n_out*2.20 防转方槽内, 0碰撞!)
-    p_ec11_body = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) - n_out * 5.45
+    # 裸 EC11 编码器金属本体 (12.0×12.0×6.4mm 严密卡入 -n_out*3.70 浅 0.50mm 防转方槽内, 0碰撞!)
+    p_ec11_body = Vector((CONSOLE_KNOB_X, CONSOLE_MID_Y, CONSOLE_MID_Z)) - n_out * 6.95
     create_mesh_obj("HW_EC11_Bare_Encoder", bm_oriented_box(p_ec11_body, (12.0, 12.0, 6.4), slope_rot), col, mats["metal_silver"])
 
     # V5.11 1.8" ST7735 有效显示区 A.A (35.04×28.03mm 精确居中于视窗 X=364.80, 玻璃正面 -n_out*2.20 紧贴 2.00mm 薄壁背面留 0.20mm 缓冲!)
