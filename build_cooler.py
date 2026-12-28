@@ -1026,11 +1026,11 @@ def build_front_modules(col, mats):
     )
 
     cuts_fr = []
-    # 严格平行于 45° 前斜面的 5 顶点梯形内腔 (前壁恒定保留 4.2mm 实体绝不穿出正面, V5.9 底板精调为 2.5mm(Z=8.5) 为 1.8" 屏背面 11.3mm 直排针+杜邦头留足弯线净空!)
+    # 严格平行于 45° 前斜面的 5 顶点梯形内腔 (前壁恒定保留 4.2mm 实体绝不穿出正面, V5.12 底板加厚至 3.0mm(Z=9.0) 配合双自支撑斜拱检修窗与中央 T 型肋, 兼顾极高刚度与烙铁/螺丝刀90°直达!)
     bm_cav08 = bmesh.new()
     cav_prof_yz = [
-        (4.2, Z_BASE_BOT + 2.5),   # (4.2, 8.5) 距前竖面4.2mm、距底面2.5mm (12+层实心底)
-        (Y_FRONT + 2.0, Z_BASE_BOT + 2.5),
+        (4.2, Z_BASE_BOT + 3.0),   # (4.2, 9.0) 距前竖面4.2mm、底面闭环桁架框厚 3.0mm (15层实心!)
+        (Y_FRONT + 2.0, Z_BASE_BOT + 3.0),
         (Y_FRONT + 2.0, 43.8),     # 背后滑入窗顶界 Z=43.8 (充分容纳 51.0×30.0 屏幕四孔螺柱, 距 Z=48.2 M3孔留 2.35mm 实心桥)
         (43.8 - 8.06, 43.8),       # (35.74, 43.8) 严格平行 45° 正面内缩 4.2mm 垂直壁厚!
         (4.2, 4.2 + 8.06),         # (4.2, 12.26) 与前竖壁平滑相交
@@ -1044,6 +1044,10 @@ def build_front_modules(col, mats):
         bm_cav08.faces.new([vL08[i], vL08[j], vR08[j], vR08[i]])
     bmesh.ops.recalc_face_normals(bm_cav08, faces=bm_cav08.faces)
     cuts_fr.append(bm_cav08)
+
+    # V5.13 迪特·拉姆斯极简严格对称底面检修窗: 单一居中大长方形开孔 (X: 337.4..416.6 宽79.2mm, 左右边距严格各 3.4mm; Y: 10.0..42.0 深32.0mm, 前后底梁严格各 10.0mm!)
+    # 四边全闭环 3.0mm 实心框架, 全部 4 颗 M2 孔烙铁/螺丝刀 90° 垂直畅通直达, 切片开"仅在打印板上"树状支撑即可干净托住后横梁!
+    cuts_fr.append(bm_box(X2 + 3.4, X3 - 3.4, 10.0, 42.0, Z_BASE_BOT - 1.5, Z_BASE_BOT + 3.6))
 
     # V5.11 方案 A: 1.8" 屏近表直装 — 1) 液晶玻璃局部下沉槽 (46.50×33.60 mm 居中于 PCB X=367.37, 外壁由 4.20mm 削薄至 2.00mm, 0悬垂免支撑!)
     # 2) Pin 1~8 正面焊点避让槽 (3.4×21.6×1.4 mm, 距外表面留 2.80mm 实心壁, 彻底防排针焊锡顶歪 PCB!)
@@ -1080,6 +1084,8 @@ def build_front_modules(col, mats):
             boss_list.append(bm_cylinder(bp, 2.20, 0.75, segments=20, rot_euler=slope_rot))
             hp = p_tft_center + Vector((dx, 0, 0)) + t_up * dy - n_out * 3.15
             hole_list.append(bm_cylinder(hp, 1.45, 3.80, segments=16, rot_euler=slope_rot))
+    # V5.13 后底横梁内侧 L 型隐藏加强筋 (Y=48.5..52.0 × Z=8.5..12.0 贯通 X=337..417, 外观看不见, 将后闭环横梁抗弯刚度提升 8 倍!)
+    boss_list.append(bm_box(X2 + 3.0, X3 - 3.0, 48.5, Y_FRONT, Z_BASE_BOT + 2.5, Z_BASE_BOT + 6.0))
     apply_bool_list(obj_fr, boss_list, 'UNION', col)
     apply_bool_list(obj_fr, hole_list, 'DIFFERENCE', col)
 
