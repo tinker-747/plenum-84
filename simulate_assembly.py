@@ -98,6 +98,7 @@ def build_assembly_animation():
               "HW_ESP32_S3_Module", "HW_Cap_470uF_25V", "HW_Cap_470uF_10V", "HW_U_LVL_DIP14"]
     g_bottoms = ["02_Core_Lower_Intake_Base", "04B_Left_Wing_Bottom", "05B_Right_Elec_Wing_Bottom"]
     g_rgb_tpu = ["09_TPU_Feet_and_Stops"]
+    g_stoppers = ["11_Front_Stoppers_PETG"]
     g_foam = ["HW_Memory_Foam_Seal"]
     g_drawer = ["03_Dust_Filter_Drawer", "HW_Nylon_Dust_Mesh"]
 
@@ -163,11 +164,13 @@ def build_assembly_animation():
     key_loc(g_pcba, 106, (0, 0, -90))
     key_loc(g_pcba, 120, (0, 0, 0))
 
-    # Step 5 (F122~140): 底部 COB 导光条 & TPU 脚垫/挡脚就位 + 顶部 356×178 对称记忆海绵压入顶槽
-    key_vis(g_rgb_tpu + g_foam, 1, False)
-    key_vis(g_rgb_tpu + g_foam, 122, True)
+    # Step 5 (F122~140): 白色 TPU 脚垫/挡板缓冲垫 + 透明浅蓝 PETG 前挡板从上方落入 07 插槽 + 顶部 356×178 对称记忆海绵压入顶槽
+    key_vis(g_rgb_tpu + g_stoppers + g_foam, 1, False)
+    key_vis(g_rgb_tpu + g_stoppers + g_foam, 122, True)
     key_loc(g_rgb_tpu, 122, (0, 0, -35))
     key_loc(g_rgb_tpu, 140, (0, 0, 0))
+    key_loc(g_stoppers, 122, (0, 0, 42))
+    key_loc(g_stoppers, 140, (0, 0, 0))
     key_loc(g_foam, 122, (0, 0, 68))
     key_loc(g_foam, 140, (0, 0, 0))
 

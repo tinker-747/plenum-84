@@ -337,17 +337,52 @@ def make_screen_mat(name, img_path):
     return mat
 
 
+def make_ice_blue_petg_mat(name="PETG_Translucent_LightBlue"):
+    """V5.16 冰川透明浅蓝 PETG (视口 diffuse_color 与 Cycles 渲染严格一致!)"""
+    mat = bpy.data.materials.new(name=name)
+    if not mat.node_tree:
+        mat.use_nodes = True
+    mat.diffuse_color = (0.56, 0.84, 0.99, 0.85)
+    mat.metallic = 0.0
+    mat.roughness = 0.22
+    nodes = mat.node_tree.nodes
+    links = mat.node_tree.links
+    nodes.clear()
+    out = nodes.new('ShaderNodeOutputMaterial')
+    bsdf = nodes.new('ShaderNodeBsdfPrincipled')
+    bsdf.inputs['Base Color'].default_value = (0.56, 0.84, 0.99, 1.0)
+    bsdf.inputs['Metallic'].default_value = 0.0
+    bsdf.inputs['Roughness'].default_value = 0.22
+    bsdf.inputs['IOR'].default_value = 1.57
+    if 'Transmission Weight' in bsdf.inputs:
+        bsdf.inputs['Transmission Weight'].default_value = 0.86
+    if 'Coat Weight' in bsdf.inputs:
+        bsdf.inputs['Coat Weight'].default_value = 0.42
+        bsdf.inputs['Coat Roughness'].default_value = 0.08
+    if 'Specular IOR Level' in bsdf.inputs:
+        bsdf.inputs['Specular IOR Level'].default_value = 0.55
+    vol = nodes.new('ShaderNodeVolumeAbsorption')
+    vol.inputs['Color'].default_value = (0.45, 0.79, 0.98, 1.0)
+    vol.inputs['Density'].default_value = 0.020
+    links.new(bsdf.outputs['BSDF'], out.inputs['Surface'])
+    links.new(vol.outputs['Volume'], out.inputs['Volume'])
+    return mat
+
+
 def create_materials():
     ui_png = os.path.join(OUT_DIR, "lvgl_ui_preview.png")
     generate_braun_lvgl_ui(ui_png)
     return {
         # Braun 经典暖灰白 (Warm Light Grey / Atelier Off-White) — 上半主体
         "braun_shell": make_pbr_mat("Braun_Warm_Light_Grey", (0.64, 0.625, 0.595), metallic=0.02, roughness=0.44),
-        # Braun 经典深石墨炭黑 (Anthracite) — 下半底座、抽屉与结构对比
+        # V5.16 冰川透明浅蓝 PETG — 下半底座 (02/03/04B/05B)、前挡板外壳 (11) 与博朗旋钮本体 (10)!
+        "ice_blue_petg": make_ice_blue_petg_mat("PETG_Translucent_LightBlue"),
+        # Braun 经典深石墨炭黑 (保留给硬件参考件 ESP32/DIP-14)
         "braun_dark": make_pbr_mat("Braun_Anthracite_Dark", (0.048, 0.050, 0.055), metallic=0.05, roughness=0.42),
         # Braun 标志性亮橙色 (Dieter Rams Signature Orange #E85A1B) — 点睛细节
         "braun_orange": make_pbr_mat("Braun_Signature_Orange", (0.85, 0.16, 0.02), metallic=0.05, roughness=0.32),
-        # 黑色 TPU 95A 橡胶脚垫与挡脚
+        # V5.16 白色 95A TPU 软胶 — 底脚垫、前挡板内嵌缓冲垫与过线塞 (09)
+        "tpu_white": make_pbr_mat("TPU_95A_Matte_White", (0.88, 0.89, 0.90), metallic=0.0, roughness=0.66),
         "tpu_black": make_pbr_mat("TPU_95A_Charcoal", (0.025, 0.026, 0.028), metallic=0.0, roughness=0.80),
         # 顶部记忆海绵密封圈 (深炭灰微孔泡棉)
         "foam": make_pbr_mat("Memory_Foam_Charcoal", (0.032, 0.033, 0.036), metallic=0.0, roughness=0.95),
@@ -758,7 +793,7 @@ def build_core_upper_plenum(col, mats):
 # ==============================================================================
 def build_core_lower_base(col, mats):
     bm = bm_box(X1, X2, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
-    obj = create_mesh_obj("02_Core_Lower_Intake_Base", bm, col, mats["braun_dark"])
+    obj = create_mesh_obj("02_Core_Lower_Intake_Base", bm, col, mats["ice_blue_petg"])
 
     cuts = []
     # 1) 下层主进风静压腔 (Z=9.0..25.5, 两侧各留 19.5mm 落地实心阶梯导轨墙 X=86..105.5 & 314.5..334!)
@@ -798,7 +833,7 @@ def build_core_lower_base(col, mats):
 # ==============================================================================
 def build_dust_filter_drawer(col, mats):
     bm = bm_box(DRAWER_X0, DRAWER_X1, 38.0, 280.0, 25.5, 34.5)
-    obj = create_mesh_obj("03_Dust_Filter_Drawer", bm, col, mats["braun_dark"])
+    obj = create_mesh_obj("03_Dust_Filter_Drawer", bm, col, mats["ice_blue_petg"])
 
     cuts = []
     win_xs = [(DRAWER_X0 + 7.0, DRAWER_X0 + 71.0), (DRAWER_X0 + 76.0, DRAWER_X0 + 144.0), (DRAWER_X0 + 149.0, DRAWER_X1 - 7.0)]
@@ -854,7 +889,7 @@ def build_left_wing(col, mats):
 
     # --- 04B 左翼深炭黑底盖 (86 x 244 x 29 mm, 配 4 道 Braun 跑道形精密百叶侧进风 + 45°自支撑M3沉头!) ---
     bm_bot = bm_box(X0, X1, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
-    bot = create_mesh_obj("04B_Left_Wing_Bottom", bm_bot, col, mats["braun_dark"])
+    bot = create_mesh_obj("04B_Left_Wing_Bottom", bm_bot, col, mats["ice_blue_petg"])
     bevel_selected_outer_edges(
         bot,
         lambda e: all(abs(v.co.x - X0) < 0.01 and abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts),
@@ -928,7 +963,7 @@ def build_right_elec_wing(col, mats):
 
     # --- 05B 右翼深炭黑底盖 (86 x 244 x 32 mm, V5.7 内建 4 颗 58.0×82.0 mm M3 螺柱直装 66×90mm V2.2 扩展母板!) ---
     bm_bot = bm_box(X2, X3, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
-    bot = create_mesh_obj("05B_Right_Elec_Wing_Bottom", bm_bot, col, mats["braun_dark"])
+    bot = create_mesh_obj("05B_Right_Elec_Wing_Bottom", bm_bot, col, mats["ice_blue_petg"])
     bevel_selected_outer_edges(
         bot,
         lambda e: all(abs(v.co.x - X3) < 0.01 and abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts),
@@ -1093,22 +1128,46 @@ def build_front_modules(col, mats):
 
 
 # ==============================================================================
-# 7. TPU 95A 减震脚垫、前防滑挡脚与高位过线塞 (09_TPU_Feet_and_Stops — V5.4 纯净无RGB版!)
+# 7. V5.16 白色 95A TPU 脚垫/挡板内嵌缓冲垫/过线塞 (09) + 透明浅蓝 PETG 前挡板外壳 (11)
+#    - 11_Front_Stoppers_PETG: 直插现有 07 插槽 (免重打 07!), 内侧(+Y面向笔记本)挖 33.4×5.5×3.0mm 凹槽
+#    - 09_TPU_Feet_and_Stops: 4 颗白 TPU 脚垫 + 2 颗白 TPU 内嵌缓冲垫 (33.2×5.3×3.8mm 深嵌2.9mm+凸出0.9mm) + 1 颗过线塞
 # ==============================================================================
 def build_tpu_parts(col, mats):
     tpu_bms = []
-    # 4颗对称脚垫 (X=43 和 X=377, 居中于左右翼!)
+    # 4颗对称白色 TPU 脚垫 (X=43 和 X=377, 居中于左右翼!)
     for fx in (X0 + X_WING/2.0, X2 + X_WING/2.0):
         for fy in (74.0, 264.0):
             tpu_bms.append(bm_box(fx - 11.7, fx + 11.7, fy - 11.7, fy + 11.7, 0.0, Z_BASE_BOT + 1.2))
-    # 2颗对称防滑挡脚
+    # 2颗对称白色 TPU 防滑缓冲嵌垫 (33.2×5.3×3.8mm, 紧配嵌入 11 透明浅蓝挡板内侧凹槽 2.9mm + 凸出 +Y 0.9mm 贴护 R9000P!)
     for sx0, sx1 in [(X_CENTER - 79.7, X_CENTER - 40.3), (X_CENTER + 40.3, X_CENTER + 79.7)]:
-        tpu_bms.append(bm_box(sx0, sx1, Y_SLOPE_END - 4.7, Y_SLOPE_END + 0.7, Z_FRONT_TOP - 3.5, Z_FRONT_TOP + 8.5))
-    # 过线塞 (精确对齐高位过线口 Y=247..260, Z=66..73.5)
+        bm_pad = bm_box(sx0 + 3.1, sx1 - 3.1, Y_SLOPE_END - 2.2, Y_SLOPE_END + 1.6, Z_FRONT_TOP + 1.6, Z_FRONT_TOP + 6.9)
+        rear_edges = [e for e in bm_pad.edges if all(abs(v.co.y - (Y_SLOPE_END + 1.6)) < 0.01 for v in e.verts)]
+        bmesh.ops.bevel(bm_pad, geom=rear_edges, offset=0.4, segments=2, profile=0.5, affect='EDGES', clamp_overlap=True)
+        bmesh.ops.recalc_face_normals(bm_pad, faces=bm_pad.faces)
+        tpu_bms.append(bm_pad)
+    # 过线塞 (精确对齐高位过线口 Y=247.5..265.5, Z=65.6..74.1)
     tpu_bms.append(bm_box(X2 - 2.0, X2 + 2.0, CABLE_Y0 + 0.3, CABLE_Y1 - 0.3, CABLE_Z0 + 0.3, CABLE_Z1 - 0.3))
 
-    obj_tpu = create_mesh_obj("09_TPU_Feet_and_Stops", merge_bms(tpu_bms), col, mats["tpu_black"])
+    obj_tpu = create_mesh_obj("09_TPU_Feet_and_Stops", merge_bms(tpu_bms), col, mats["tpu_white"])
     return obj_tpu
+
+
+def build_front_stoppers_petg(col, mats):
+    """V5.16 2× 透明浅蓝 PETG 前防滑挡板外壳 (39.4×5.4×12.0mm, 顶 0.8mm 45°倒角, 内侧 +Y 精挖 33.4×5.5×3.0mm 白TPU凹槽!)"""
+    body_bms = []
+    cut_bms = []
+    for sx0, sx1 in [(X_CENTER - 79.7, X_CENTER - 40.3), (X_CENTER + 40.3, X_CENTER + 79.7)]:
+        bm_s = bm_box(sx0, sx1, Y_SLOPE_END - 4.7, Y_SLOPE_END + 0.7, Z_FRONT_TOP - 3.5, Z_FRONT_TOP + 8.5)
+        top_edges = [e for e in bm_s.edges if all(abs(v.co.z - (Z_FRONT_TOP + 8.5)) < 0.01 for v in e.verts)]
+        bmesh.ops.bevel(bm_s, geom=top_edges, offset=0.8, segments=1, profile=0.5, affect='EDGES', clamp_overlap=True)
+        bmesh.ops.recalc_face_normals(bm_s, faces=bm_s.faces)
+        body_bms.append(bm_s)
+        # 面向笔记本内侧 (+Y) 挖 33.4 × 5.5 × 3.0 mm 凹槽 (正面留 2.4mm 透光冰蓝壁!)
+        cut_bms.append(bm_box(sx0 + 3.0, sx1 - 3.0, Y_SLOPE_END - 2.3, Y_SLOPE_END + 2.0, Z_FRONT_TOP + 1.5, Z_FRONT_TOP + 7.0))
+
+    obj_stop = create_mesh_obj("11_Front_Stoppers_PETG", merge_bms(body_bms), col, mats["ice_blue_petg"])
+    apply_bool_list(obj_stop, cut_bms, 'DIFFERENCE', col)
+    return obj_stop
 
 
 # ==============================================================================
@@ -1169,7 +1228,7 @@ def build_ec11_knob(col, mats):
     bm.faces.new(v_rings[-1])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 
-    knob_obj = create_mesh_obj("10_EC11_Braun_Knob", bm, col, mats["braun_dark"])
+    knob_obj = create_mesh_obj("10_EC11_Braun_Knob", bm, col, mats["ice_blue_petg"])
 
     # 顶面博朗标志性齐平双色镶嵌槽 (1.40 × 5.80 × 深 0.64 mm: 0.16mm正好4层 / 0.12mm约5~6层实心不透底, 槽底保留 1.06mm 坚固实体壁!)
     groove_bm = bm_box(-0.70, 0.70, 1.50, 7.30, 15.96, 17.60)
@@ -1338,7 +1397,7 @@ def export_knob_dualcolor_3mf(knob_obj, inlay_obj, out_3mf_path):
         '  <metadata name="Designer">Plenum-84 / Mesh</metadata>\n'
         '  <resources>\n'
         '    <basematerials id="1">\n'
-        '      <base name="Braun_Anthracite" displaycolor="#222428" />\n'
+        '      <base name="PETG_Translucent_LightBlue" displaycolor="#8ED2FA" />\n'
         '      <base name="Braun_Orange" displaycolor="#E85A1B" />\n'
         '    </basematerials>\n'
         f'{obj2_xml}\n'
@@ -1378,7 +1437,7 @@ def export_knob_dualcolor_3mf(knob_obj, inlay_obj, out_3mf_path):
 def audit_and_export_stls(printable_objs, tmp_col):
     print("\n================ V5.4 DIETER RAMS PURE NO-RGB MANIFOLD AUDIT ================")
     for obj in printable_objs:
-        if obj.name == "09_TPU_Feet_and_Stops":
+        if obj.name in ("09_TPU_Feet_and_Stops", "11_Front_Stoppers_PETG"):
             continue
         bm = bmesh.new(); bm.from_mesh(obj.data); bm.edges.ensure_lookup_table()
         non_manifold = sum(1 for e in bm.edges if not e.is_manifold)
@@ -1419,16 +1478,43 @@ def audit_and_export_stls(printable_objs, tmp_col):
             obj.rotation_euler = saved_rot
             bpy.context.view_layer.update()
 
+    # 09 白色 95A TPU 排盘 STL (4 颗脚垫 + 2 颗 33.2×5.3×3.8mm 挡板内嵌缓冲垫[圆角面朝上0支撑!] + 1 颗过线塞)
+    def make_flat_tpu_pad(x0, y0):
+        bm_p = bm_box(x0, x0 + 33.2, y0, y0 + 5.3, 0.0, 3.8)
+        top_e = [e for e in bm_p.edges if all(abs(v.co.z - 3.8) < 0.01 for v in e.verts)]
+        bmesh.ops.bevel(bm_p, geom=top_e, offset=0.4, segments=2, profile=0.5, affect='EDGES', clamp_overlap=True)
+        bmesh.ops.recalc_face_normals(bm_p, faces=bm_p.faces)
+        return bm_p
+
     tpu_plate = [
         bm_box(0, 23.4, 0, 23.4, 0, 7.2),
         bm_box(30, 53.4, 0, 23.4, 0, 7.2),
         bm_box(60, 83.4, 0, 23.4, 0, 7.2),
         bm_box(90, 113.4, 0, 23.4, 0, 7.2),
-        bm_box(0, 39.4, 34, 39.4, 0, 12.0),
-        bm_box(48, 87.4, 34, 39.4, 0, 12.0),
-        bm_box(96, 113.4, 34, 41.9, 0, 4.0),
+        make_flat_tpu_pad(0.0, 34.0),
+        make_flat_tpu_pad(40.0, 34.0),
+        bm_box(82.0, 99.4, 34.0, 41.9, 0.0, 4.0),
     ]
     export_compact_plate_stl("09_TPU_Feet_and_Stops", tpu_plate, os.path.join(STL_DIR, "09_TPU_Feet_and_Stops.stl"), tmp_col)
+
+    # 11 透明浅蓝 PETG 前挡板双件排盘 STL (前平面 -Y 贴床 Z=0, 内侧白TPU凹槽朝正上方 +Z, 100% 零支撑!)
+    stop_obj_src = bpy.data.objects.get("11_Front_Stoppers_PETG")
+    if stop_obj_src is not None:
+        # 复刻单件局部坐标 (0..39.4, 0..5.4, 0..12.0), Rx(+90°) 放平至 X:[0..39.4], Y:[0..12.0], Z:[0..5.4], 凹槽朝上!
+        bm_one = bm_box(0.0, 39.4, 0.0, 5.4, 0.0, 12.0)
+        te = [e for e in bm_one.edges if all(abs(v.co.z - 12.0) < 0.01 for v in e.verts)]
+        bmesh.ops.bevel(bm_one, geom=te, offset=0.8, segments=1, profile=0.5, affect='EDGES', clamp_overlap=True)
+        bmesh.ops.recalc_face_normals(bm_one, faces=bm_one.faces)
+        tmp_s = create_mesh_obj("_tmp_stop_one", bm_one, tmp_col)
+        apply_bool(tmp_s, bm_box(3.0, 36.4, 2.4, 6.5, 5.0, 10.5), 'DIFFERENCE', tmp_col)
+        bm_flat1 = bmesh.new(); bm_flat1.from_mesh(tmp_s.data)
+        bmesh.ops.transform(bm_flat1, matrix=Matrix.Translation((0.0, 12.0, 0.0)) @ Matrix.Rotation(math.pi / 2.0, 4, 'X'), verts=bm_flat1.verts)
+        bmesh.ops.recalc_face_normals(bm_flat1, faces=bm_flat1.faces)
+        bm_flat2 = bm_flat1.copy()
+        bmesh.ops.transform(bm_flat2, matrix=Matrix.Translation((46.0, 0.0, 0.0)), verts=bm_flat2.verts)
+        me_ts = tmp_s.data
+        bpy.data.objects.remove(tmp_s, do_unlink=True); bpy.data.meshes.remove(me_ts, do_unlink=True)
+        export_compact_plate_stl("11_Front_Stoppers_PETG", [bm_flat1, bm_flat2], os.path.join(STL_DIR, "11_Front_Stoppers_PETG.stl"), tmp_col)
     print("=============================================================================\n")
 
 
@@ -1469,13 +1555,17 @@ def setup_studio(col_studio):
     scene.cycles.samples = 48
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 6
+    scene.cycles.transmission_bounces = 4
+    scene.cycles.volume_bounces = 0
+    scene.cycles.caustics_reflective = False
+    scene.cycles.caustics_refractive = False
     scene.render.resolution_x = 1280
     scene.render.resolution_y = 800
     scene.render.image_settings.file_format = 'PNG'
     scene.view_settings.view_transform = 'AgX' if 'AgX' in [i.identifier for i in scene.view_settings.bl_rna.properties['view_transform'].enum_items] else 'Standard'
-    scene.view_settings.exposure = -0.15
+    scene.view_settings.exposure = 0.0
 
-    # Dieter Rams 经典德系极简影棚 (暖中灰柔光画廊风, 极度衬托暖灰白+石墨黑+博朗橙!)
+    # Dieter Rams 经典德系极简影棚 (暖中灰柔光画廊风, 极度衬托暖灰白+冰川透明浅蓝+白TPU+博朗橙!)
     world = bpy.data.worlds.new("BraunGalleryWorld")
     scene.world = world
     if not world.node_tree:
@@ -1485,8 +1575,8 @@ def setup_studio(col_studio):
         bg.inputs[0].default_value = (0.14, 0.142, 0.148, 1.0)
         bg.inputs[1].default_value = 0.55
 
-    # 深暖灰胡桃/石板桌面 (接住温暖琥珀底光!)
-    floor_mat = make_pbr_mat("Gallery_Slate_Desk", (0.11, 0.112, 0.118), metallic=0.02, roughness=0.44)
+    # 柔灰石板桌面 (让透明浅蓝 PETG 的折光层次清晰可见!)
+    floor_mat = make_pbr_mat("Gallery_Slate_Desk", (0.15, 0.155, 0.165), metallic=0.02, roughness=0.46)
     create_mesh_obj("Studio_Desk_Floor", bm_box(-600, 1000, -600, 1000, -4.0, 0.0), col_studio, floor_mat)
 
     def add_area_light(name, loc, target, energy, sx, sy, col=(1,1,1)):
@@ -1501,6 +1591,7 @@ def setup_studio(col_studio):
     add_area_light("Key_Light", (560, -300, 500), (X_CENTER, 150, 52), 2800000, 420, 300, (1.0, 0.985, 0.96))
     add_area_light("Fill_Light", (-280, -200, 360), (X_CENTER, 150, 52), 1200000, 460, 340, (0.92, 0.95, 1.0))
     add_area_light("Rim_Light", (X_CENTER, 660, 400), (X_CENTER, 150, 55), 2200000, 540, 200, (1.0, 0.97, 0.92))
+    add_area_light("Side_Ice_Rim", (660, 120, 120), (330, 150, 26), 1400000, 380, 180, (0.95, 0.98, 1.0))
 
     cd = bpy.data.cameras.new("StudioCam")
     cd.lens = 50.0; cd.clip_start = 1.0; cd.clip_end = 5000.0
@@ -1661,11 +1752,12 @@ def main():
     p06, p07, p08 = build_front_modules(col_petg, mats)
     p09 = build_tpu_parts(col_tpu, mats)
     p10, p10_inlay = build_ec11_knob(col_petg, mats)
+    p11 = build_front_stoppers_petg(col_petg, mats)
 
     build_hardware_visuals(col_hw, mats)
     build_cad_dimensions(col_dim, mats)
 
-    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a, p05b, p06, p07, p08, p09, p10, p10_inlay]
+    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a, p05b, p06, p07, p08, p09, p10, p10_inlay, p11]
     audit_and_export_stls(printable_objs, col_studio)
     export_knob_dualcolor_3mf(p10, p10_inlay, os.path.join(STL_DIR, "10_EC11_Braun_Knob_AMS_DualColor.3mf"))
 
@@ -1676,7 +1768,7 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
     if os.environ.get("SKIP_RENDER") == "1":
-        print("SKIP_RENDER=1 set. V5.15 Dieter Rams Pure No-RGB Blend & 13 STLs saved.")
+        print("SKIP_RENDER=1 set. V5.16 Translucent Ice-Blue Edition Blend & 15 STLs + 3MF saved.")
         return
 
     # 1) 隐藏尺寸层 -> 渲染 V5.8 主视角、08纯平前控特写、外侧45°倒角零台阶验收特写、后背DC-099视角!
