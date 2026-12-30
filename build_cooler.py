@@ -955,10 +955,48 @@ def build_right_elec_wing(col, mats):
 
     apply_bool_list(up, cuts_up, 'DIFFERENCE', col)
 
-    # 在电控舱底面 Z=35 融合 5 颗贴床实心 M3 热熔螺母座 (Ø8.8×9.5mm, 避开全部3大模块, 0支撑可拧实!)
-    boss_up = [bm_cylinder((mx, my, Z_SPLIT + 4.75), 4.4, 9.5, segments=20) for mx, my in RIGHT_WING_M3_PTS]
+    # V5.17 修复: 将电控舱内全部 5 颗 M3 热熔螺母座升级为「贴墙+连顶一体加强立柱」(0 悬空岛、0 干涉 V2.8 主板/08 螺丝/过线口!)
+    #   + 为便于背面 Y=296 竖立打印(支撑锐减 ~90%), 在 +Y 侧补足 45° 自支撑过渡斜肋!
+    def bm_tri_prism_z(pts_xy, z0, z1):
+        bm_t = bmesh.new()
+        vb = [bm_t.verts.new((x, y, z0)) for (x, y) in pts_xy]
+        vt = [bm_t.verts.new((x, y, z1)) for (x, y) in pts_xy]
+        bm_t.faces.new(list(reversed(vb)))
+        bm_t.faces.new(vt)
+        for i in range(len(pts_xy)):
+            j = (i + 1) % len(pts_xy)
+            bm_t.faces.new([vb[i], vb[j], vt[j], vt[i]])
+        bmesh.ops.recalc_face_normals(bm_t, faces=bm_t.faces)
+        return bm_t
+
+    boss_up = [
+        # 1) 前左 (345, 62): 圆柱 + 左墙/前墙拐角一体连桥 + 45° +Y 自支撑斜肋 (Z=35..44.0, 避让 X=356/Z=48 螺丝!)
+        bm_cylinder((345.0, 62.0, Z_SPLIT + 4.5), 4.5, 9.0, segments=24),
+        bm_box(337.0, 349.5, 55.0, 62.0, Z_SPLIT, 44.0),
+        bm_box(337.0, 345.0, 55.0, 66.5, Z_SPLIT, 44.0),
+        bm_tri_prism_z([(337.0, 66.5), (349.5, 66.5), (337.0, 79.0)], Z_SPLIT, 44.0),
+
+        # 2) 前右 (397, 62): 圆柱 + 贴前墙与右墙 L 型连梁 + 45° +Y 斜肋 (Z=35..43.5 严密低于上方 Z=48.0 08锁紧螺丝与螺丝刀通道!)
+        bm_cylinder((397.0, 62.0, Z_SPLIT + 4.25), 4.5, 8.5, segments=24),
+        bm_box(392.5, 417.0, 55.0, 66.5, Z_SPLIT, 43.5),
+        bm_tri_prism_z([(392.5, 66.5), (417.0, 66.5), (417.0, 91.0)], Z_SPLIT, 43.5),
+
+        # 3) 中左 (345, 167): 贯通直连左墙与内腔顶棚的实心加强立柱 (Z=35..62.5, 避开顶面扩压槽底 64.75 及后方 Y=174 主板!)
+        bm_cylinder((345.0, 167.0, Z_SPLIT + 13.75), 4.5, 27.5, segments=24),
+        bm_box(337.0, 345.0, 162.5, 171.5, Z_SPLIT, 62.5),
+
+        # 4) 中右 (397, 167): 贯通直连右墙与内腔顶棚的实心加强立柱 (Z=35..63.0, 左留 43mm 宽裕前控排线通道, 避开 Y=174 主板!)
+        bm_cylinder((397.0, 167.0, Z_SPLIT + 14.0), 4.5, 28.0, segments=24),
+        bm_box(397.0, 417.0, 162.5, 171.5, Z_SPLIT, 63.0),
+
+        # 5) 后左 (345, 271): 贯通直连左墙与内腔顶棚 + +Y 侧 45° 自支撑斜肋 (Z=35..81.0, 避开 Y=264 主板、265.5 过线口及 X=377 DC-099!)
+        bm_cylinder((345.0, 271.0, Z_SPLIT + 23.0), 4.5, 46.0, segments=24),
+        bm_box(337.0, 345.0, 266.5, 275.5, Z_SPLIT, 81.0),
+        bm_tri_prism_z([(337.0, 275.5), (349.5, 275.5), (337.0, 288.0)], Z_SPLIT, 81.0),
+    ]
     apply_bool_list(up, boss_up, 'UNION', col)
-    m3_up_holes = [bm_cylinder((mx, my, Z_SPLIT + 3.2), 2.05, 8.5, segments=20) for mx, my in RIGHT_WING_M3_PTS]
+    # 5 颗 M3×4 热熔螺母盲孔 (Ø4.1mm, 深 7.0mm 至 Z=42.0, 保证 (397,62) 顶部仍有 1.5mm 实心封顶不穿孔!)
+    m3_up_holes = [bm_cylinder((mx, my, Z_SPLIT + 2.75), 2.05, 8.5, segments=20) for mx, my in RIGHT_WING_M3_PTS]
     apply_bool_list(up, m3_up_holes, 'DIFFERENCE', col)
 
     # --- 05B 右翼深炭黑底盖 (86 x 244 x 32 mm, V5.7 内建 4 颗 58.0×82.0 mm M3 螺柱直装 66×90mm V2.2 扩展母板!) ---
@@ -1455,6 +1493,18 @@ def audit_and_export_stls(printable_objs, tmp_col):
             obj.location = Vector((0.0, 0.0, GRILLE_THICK / 2.0))
             obj.rotation_euler = (0.0, 0.0, 0.0)
             bpy.context.view_layer.update()
+        elif obj.name == "05A_Right_Elec_Wing_Upper":
+            # V5.17: 自动旋转 Rx(-90°) 使大面积纯平后壁 Y=296 (5022mm²) 贴床竖立打印 (高 244mm 适配 256³ 热床):
+            # 整个 74×232mm 电控舱顶棚转为 80.5° 自支撑陡壁 -> 支撑面积骤减 ~90%, 三大拼接面 Z=35/X=334/Y=52 全纯平零阶梯纹!
+            obj.rotation_euler = (-math.pi / 2.0, 0.0, 0.0)
+            obj.location = Vector((0.0, 0.0, 0.0))
+            bpy.context.view_layer.update()
+            world_verts = [obj.matrix_world @ v.co for v in obj.data.vertices]
+            min_x = min(v.x for v in world_verts)
+            min_y = min(v.y for v in world_verts)
+            min_z = min(v.z for v in world_verts)
+            obj.location = Vector((-min_x, -min_y, -min_z))
+            bpy.context.view_layer.update()
         elif obj.name in ("06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"):
             # Rx(+135°): 使 45° 前面板法线 (0,-1/√2,+1/√2) 精准转至 (0,0,-1) 紧贴 Z=0 PEI 热床, 零阶梯纹免支撑!
             obj.rotation_euler = (3.0 * math.pi / 4.0, 0.0, 0.0)
@@ -1473,7 +1523,7 @@ def audit_and_export_stls(printable_objs, tmp_col):
             bpy.context.view_layer.update()
         bpy.ops.wm.stl_export(filepath=os.path.join(STL_DIR, f"{obj.name}.stl"),
                               export_selected_objects=True, global_scale=1.0, use_scene_unit=False, apply_modifiers=True)
-        if obj.name in ("01B_Top_Braun_Grille", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay"):
+        if obj.name in ("01B_Top_Braun_Grille", "05A_Right_Elec_Wing_Upper", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay"):
             obj.location = saved_loc
             obj.rotation_euler = saved_rot
             bpy.context.view_layer.update()
