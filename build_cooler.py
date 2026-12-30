@@ -750,7 +750,7 @@ def build_core_upper_plenum(col, mats):
     g_w = GRILLE_X1 - GRILLE_X0                 # 242.4 mm
     g_len = (GRILLE_Y1 - GRILLE_Y0) / COS_TILT  # 139.92 mm
     bm_g = bm_box(-g_w / 2.0, g_w / 2.0, -g_len / 2.0, g_len / 2.0, -GRILLE_THICK / 2.0, GRILLE_THICK / 2.0)
-    grille = create_mesh_obj("01B_Top_Braun_Grille", bm_g, col, mats["braun_shell"])
+    grille = create_mesh_obj("01B_Top_Braun_Grille", bm_g, col, mats["ice_blue_petg"])
 
     g_cuts = []
     # 闭合外框留 左右各11.2mm / 前后各9.8mm 实心边框 (精准框出 120mm 双扇开口, 下面不露台阶!)
@@ -796,8 +796,8 @@ def build_core_lower_base(col, mats):
     obj = create_mesh_obj("02_Core_Lower_Intake_Base", bm, col, mats["ice_blue_petg"])
 
     cuts = []
-    # 1) 下层主进风静压腔 (Z=9.0..25.5, 两侧各留 19.5mm 落地实心阶梯导轨墙 X=86..105.5 & 314.5..334!)
-    cuts.append(bm_box(105.5, 314.5, Y_FRONT + 6.0, Y_TOTAL - 6.0, Z_BASE_BOT + BOT_THICK, 25.5))
+    # 1) 下层主进风静压腔 (Z=9.0..25.5, V5.18: 后壁收至 Y=281.0 与后止位墙齐平实心落地, 彻底消除 209×9mm 后壁 90° 悬空挑檐!)
+    cuts.append(bm_box(105.5, 314.5, Y_FRONT + 6.0, 281.0, Z_BASE_BOT + BOT_THICK, 25.5))
     # 2) 上层防尘抽屉滑槽 (Z=25.3..37.0 顶部完全敞开无头发丝细梁! 宽221mm留0.5mm顺滑导向间隙, 后止位Y=281.0!)
     cuts.append(bm_box(DRAWER_X0 - 0.5, DRAWER_X1 + 0.5, Y_FRONT - 2.0, 281.0, 25.3, Z_SPLIT + 2.0))
     # 3) 前壁 4 段对称 Braun 跑道形主进风窗 (3根8mm落地竖筋支撑, 单窗平桥仅34mm, 100%零支撑!)
@@ -887,7 +887,9 @@ def build_left_wing(col, mats):
 
     apply_bool_list(up, cuts_up, 'DIFFERENCE', col)
 
-    # --- 04B 左翼深炭黑底盖 (86 x 244 x 29 mm, 配 4 道 Braun 跑道形精密百叶侧进风 + 45°自支撑M3沉头!) ---
+    # --- 04B 左翼冰川透明浅蓝底盖 (V5.18 做法2: 5mm晶透薄壁掏空风道壳 + 5颗连墙全高M3实心螺柱 + 经典封闭半圆跑道窗C, 体积直降-67%!) ---
+    WING_WALL_T = 5.0
+    WING_FLOOR_Z = Z_BASE_BOT + 3.5  # 9.5mm 实心底板 (高于 1.5mm TPU 脚垫沉槽 +2.0mm!)
     bm_bot = bm_box(X0, X1, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
     bot = create_mesh_obj("04B_Left_Wing_Bottom", bm_bot, col, mats["ice_blue_petg"])
     bevel_selected_outer_edges(
@@ -895,10 +897,26 @@ def build_left_wing(col, mats):
         lambda e: all(abs(v.co.x - X0) < 0.01 and abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts),
         width=3.2, segments=1, profile=0.5
     )
+    # 1) 掏空内部变成敞口大风道托盘 (由 04A 平整底面在 Z=35 封顶, 告别内部 Gyroid 发雾且打印耗时直接砍半!)
+    apply_bool_list(bot, [bm_box(X0 + WING_WALL_T, X1 - WING_WALL_T, Y_FRONT + WING_WALL_T, Y_TOTAL - WING_WALL_T, WING_FLOOR_Z, Z_SPLIT + 2.0)], 'DIFFERENCE', col)
 
+    # 2) 融合 5 颗全高 Ø11mm M3 实心螺柱及贴墙加强筋 (100% 单壳连通 0 悬空, 严格避开全部 4 组侧窗!)
+    boss_04b = []
+    for (mx, my) in LEFT_WING_M3_PTS:
+        boss_04b.append(bm_cylinder((mx, my, (Z_BASE_BOT + Z_SPLIT) / 2.0), 5.5, Z_SPLIT - Z_BASE_BOT, segments=24))
+        if abs(my - 62.0) < 1.0:
+            boss_04b.append(bm_box(mx - 4.0, mx + 4.0, Y_FRONT + 2.0, my, Z_BASE_BOT, Z_SPLIT))
+        if abs(mx - X0) < 25.0:
+            boss_04b.append(bm_box(X0 + 2.0, mx, my - 3.0, my + 3.0, Z_BASE_BOT, Z_SPLIT))
+        elif abs(X1 - mx) < 25.0:
+            boss_04b.append(bm_box(mx, X1 - 2.0, my - 3.0, my + 3.0, Z_BASE_BOT, Z_SPLIT))
+    apply_bool_list(bot, boss_04b, 'UNION', col)
+
+    # 3) 仅在内外 5mm 薄壁开 4 扇经典半圆跑道窗 C + TPU 脚垫沉槽 + 5 颗 45° 自支撑 M3 沉头孔
     cuts_bot = []
     for sy_c in (92.0, 142.0, 192.0, 242.0):
-        cuts_bot.append(bm_stadium_x(X0 - 2.0, X1 + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
+        cuts_bot.append(bm_stadium_x(X0 - 2.0, X0 + WING_WALL_T + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
+        cuts_bot.append(bm_stadium_x(X1 - WING_WALL_T - 2.0, X1 + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
     for fy in (74.0, 264.0):
         cuts_bot.append(bm_box(X0 + 31.0, X0 + 55.0, fy - 12.0, fy + 12.0, Z_BASE_BOT - 1.0, Z_BASE_BOT + 1.5))
     m3_hole_profile = [
@@ -1047,7 +1065,9 @@ def build_right_elec_wing(col, mats):
         cuts_lid.append(bm_cylinder(p_in, 2.05, 8.0, segments=20, rot_euler=lid_rot))
     apply_bool_list(up_lid, cuts_lid, 'DIFFERENCE', col)
 
-    # --- 05B 右翼透明浅蓝底盖 (86 x 244 x 32 mm, 内建 4 颗 58.0×82.0 mm M3 螺柱直装 66×90mm V2.8 扩展母板!) ---
+    # --- 05B 右翼冰川透明浅蓝底盖 (V5.18 做法2: 5mm晶透薄壁掏空风道壳 + 4颗全高Z=6..38主板立柱 + 5颗连墙M3螺柱 + 经典封闭半圆跑道窗C, 体积直降-66%!) ---
+    WING_WALL_T = 5.0
+    WING_FLOOR_Z = Z_BASE_BOT + 3.5  # 9.5mm 实心底板
     bm_bot = bm_box(X2, X3, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
     bot = create_mesh_obj("05B_Right_Elec_Wing_Bottom", bm_bot, col, mats["ice_blue_petg"])
     bevel_selected_outer_edges(
@@ -1055,22 +1075,31 @@ def build_right_elec_wing(col, mats):
         lambda e: all(abs(v.co.x - X3) < 0.01 and abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts),
         width=3.2, segments=1, profile=0.5
     )
+    # 1) 掏空内部变成敞口大风道托盘 (底风顺带给上方 V2.8/V2.9 主板及 MINI560 背面被动散热, 负压进风区零正压漏风!)
+    apply_bool_list(bot, [bm_box(X2 + WING_WALL_T, X3 - WING_WALL_T, Y_FRONT + WING_WALL_T, Y_TOTAL - WING_WALL_T, WING_FLOOR_Z, Z_SPLIT + 2.0)], 'DIFFERENCE', col)
 
-    # 融合 4 颗高 3.0mm 的 M3 热熔螺柱 (Ø8.0mm, 孔距严格 58.0 × 82.0 mm, 为母板背面焊脚留足 3.0mm 净空, 100% 零支撑!)
-    pcb_bosses = [
-        bm_cylinder((px, py, Z_SPLIT + CARRIER_STANDOFF_H / 2.0 - 0.25), 4.0, CARRIER_STANDOFF_H + 0.5, segments=24)
-        for (px, py) in CARRIER_M3_PTS
-    ]
-    apply_bool_list(bot, pcb_bosses, 'UNION', col)
+    # 2) 融合 5 颗全高 Ø11mm M3 螺柱(带连墙筋) + 4 颗全高 Z=6..38mm Ø9.6mm 主板立柱 (严格 58.0×82.0 mm 孔距, 100% 单壳连通 0 支撑!)
+    boss_05b = []
+    for (mx, my) in RIGHT_WING_M3_PTS:
+        boss_05b.append(bm_cylinder((mx, my, (Z_BASE_BOT + Z_SPLIT) / 2.0), 5.5, Z_SPLIT - Z_BASE_BOT, segments=24))
+        if abs(my - 62.0) < 1.0:
+            boss_05b.append(bm_box(mx - 4.0, mx + 4.0, Y_FRONT + 2.0, my, Z_BASE_BOT, Z_SPLIT))
+        if abs(mx - X2) < 25.0:
+            boss_05b.append(bm_box(X2 + 2.0, mx, my - 3.0, my + 3.0, Z_BASE_BOT, Z_SPLIT))
+        elif abs(X3 - mx) < 25.0:
+            boss_05b.append(bm_box(mx, X3 - 2.0, my - 3.0, my + 3.0, Z_BASE_BOT, Z_SPLIT))
+    for (px, py) in CARRIER_M3_PTS:
+        boss_05b.append(bm_cylinder((px, py, (Z_BASE_BOT + Z_SPLIT + CARRIER_STANDOFF_H) / 2.0), 4.8, (Z_SPLIT + CARRIER_STANDOFF_H) - Z_BASE_BOT, segments=24))
+    apply_bool_list(bot, boss_05b, 'UNION', col)
 
+    # 3) 4 颗主板 M3×4 热熔螺母盲孔 + 内外 5mm 薄壁 4 扇经典半圆跑道窗 C + TPU 脚垫沉槽 + 5 颗 45° 自支撑 M3 沉头孔
     cuts_bot = [
-        # 4 颗 M3×4×4.5 热熔螺母孔 (Ø4.1mm, Z=32.5..39.0, 远离下方 Z=10.5..22.5 侧百叶 10mm 绝不穿孔!)
-        bm_cylinder((px, py, Z_SPLIT + CARRIER_STANDOFF_H - 2.75), 2.05, 6.5, segments=20)
+        bm_cylinder((px, py, Z_SPLIT + CARRIER_STANDOFF_H - 3.25), 2.05, 6.8, segments=20)
         for (px, py) in CARRIER_M3_PTS
     ]
-
     for sy_c in (92.0, 142.0, 192.0, 242.0):
-        cuts_bot.append(bm_stadium_x(X2 - 2.0, X3 + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
+        cuts_bot.append(bm_stadium_x(X2 - 2.0, X2 + WING_WALL_T + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
+        cuts_bot.append(bm_stadium_x(X3 - WING_WALL_T - 2.0, X3 + 2.0, sy_c, VENT_Z_CENTER, FRONT_VENT_H, 38.0))
     for fy in (74.0, 264.0):
         cuts_bot.append(bm_box(X3 - 55.0, X3 - 31.0, fy - 12.0, fy + 12.0, Z_BASE_BOT - 1.0, Z_BASE_BOT + 1.5))
     m3_hole_profile = [
