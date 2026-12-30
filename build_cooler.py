@@ -914,92 +914,140 @@ def build_left_wing(col, mats):
 
 
 # ==============================================================================
-# 5. 右主电控托翼 (05A 暖灰白上壳 + 05B 深炭黑底盖: 86.0 x 244.0 mm, 与左翼 100% 镜像对称!)
+# 5. 右主电控托翼 — V5.17 方案 A 零支撑双分体上壳 (05A1 完整外框 + 05A2 纯平内嵌顶盖) + 05B 透明浅蓝底盖
+#    - 05A1_Right_Wing_Frame: 底面 Z=35 贴床 100% 零支撑! 完整保留右外侧3.2mm 45°倒角/背面/前脸(侧面0横缝与04A严格镜像!),
+#      前壁加厚至 12mm 容纳 08 沉头锁紧孔, 内建 5 颗连墙实心 M3 柱 + 4 处 45° 自支撑顶盖托台(带45°自支撑M3沉头座)!
+#    - 05A2_Right_Wing_Top_Lid: 均匀 13.5mm 厚纯平底面顶盖 (彻底无前槽/底面100%实心纯平!), 导出自动 Rx(-9.5°) 放平 Z=0 100% 零支撑,
+#      彻底消除 9.5° 顶面阶梯纹; 从舱底向上拧 4 颗隐藏 M3×10 螺丝锁入底面预埋热熔螺母 (顶面 0 螺丝孔)!
 # ==============================================================================
 def build_right_elec_wing(col, mats):
-    bm_up = bm_wedge_y(X2, X3, Y_FRONT, Y_TOTAL, Z_SPLIT, z_top(Y_FRONT), z_top(Y_TOTAL))
-    up = create_mesh_obj("05A_Right_Elec_Wing_Upper", bm_up, col, mats["braun_shell"])
+    LID_T = 13.5                 # 顶盖均匀厚度 13.5mm (10.5mm 扩压槽底仍留 3.0mm 气密实心壁, 距 74.1mm 过线口余 +1.1mm!)
+    LID_Y0 = Y_FRONT + 12.0      # 64.0 (前壁实心厚 12.0mm, 08 M3螺丝沉孔与前2颗底M3柱稳固埋入前壁!)
+    LID_Y1 = Y_TOTAL - 6.0       # 290.0
+    LID_X0 = X2 + 6.0            # 340.0
+    LID_X1 = X3 - 6.0            # 414.0
+    LID_CLR = 0.20               # 顶盖四周 0.20mm 舒适落入公差 (抵消 PETG 收缩免打磨!)
+    LID_M3_PTS = [(345.0, 104.0), (409.0, 104.0), (345.0, 282.0), (409.0, 282.0)]
+    tilt_rad = math.radians(TILT_DEG)
+    n_top = Vector((0.0, -math.sin(tilt_rad), math.cos(tilt_rad)))
+    lid_rot = (tilt_rad, 0.0, 0.0)
 
-    # V5.8 Braun 外棱精修 (与 04A 100% 镜像: 单次统一 3.2mm 45° 建筑感倒角, 与 08/05B 0.00mm无缝贯通, 0非流形 0凹台阶!)
+    # --- 05A1 右翼完整外框主体 (90.5 × 244.0 × 61.8 mm, 底面 Z=35 贴床 100% 零支撑!) ---
+    bm_up = bm_wedge_y(X2, X3, Y_FRONT, Y_TOTAL, Z_SPLIT, z_top(Y_FRONT), z_top(Y_TOTAL))
+    up_frame = create_mesh_obj("05A1_Right_Wing_Frame", bm_up, col, mats["braun_shell"])
+
+    # V5.8 Braun 外棱精修 (与 04A 100% 镜像: 单次统一 3.2mm 45° 建筑感倒角, 侧面 0 横缝无缝贯通!)
     bevel_selected_outer_edges(
-        up,
+        up_frame,
         lambda e: all(abs(v.co.x - X3) < 0.01 for v in e.verts) and (
             all(abs(v.co.y - Y_TOTAL) < 0.01 for v in e.verts) or all(v.co.z > 46.0 for v in e.verts)
         ),
         width=3.2, segments=1, profile=0.5
     )
 
-    adds = []
-    for dy in DOVETAIL_YS:
-        adds.append(bm_dovetail_y(X2, dy, Z_SPLIT, z_top(dy) - 9.5, direction=-1, clearance=0.0))
-    apply_bool_list(up, adds, 'UNION', col)
+    adds_f = [bm_dovetail_y(X2, dy, Z_SPLIT, z_top(dy) - 9.5, direction=-1, clearance=0.0) for dy in DOVETAIL_YS]
+    apply_bool_list(up_frame, adds_f, 'UNION', col)
 
-    cuts_up = []
-    # 电控舱内部空腔 (四壁厚 6.0mm 远离R3.6外角, 宽74mm依然极宽敞容纳52x78 PCB-A, 0非流形!)
-    cuts_up.append(bm_wedge_y(X2 + 6.0, X3 - 6.0, Y_FRONT + 6.0, Y_TOTAL - 6.0, Z_SPLIT - 1.0,
-                              z_top(Y_FRONT + 6.0) - 14.5, z_top(Y_TOTAL - 6.0) - 14.5))
-    # 一体 U 型海绵槽右翼段 (右缘严格距 X=420 为 32.0mm, 与左翼 100% 镜像对称!)
-    cuts_up.append(bm_slope_u_groove(X2 - 1.0, SEAL_X1, SEAL_Y0, SEAL_Y1, 'L', col))
-    # 顶面向右扩压导流浅槽 (X: 334..370, Y: 145..265 精确对齐双扇出风区, 槽底4mm实体封闭绝不串风进PCB!)
-    cuts_up.append(bm_slope_groove_strip(SPREAD_R0 - 1.0, SPREAD_R1, SPREAD_Y0, SPREAD_Y1, depth=10.5))
-    # 左壁高位过线口 (对齐 01A 高位过线口, 在风扇上方直达主板舱, 绝不夹线!)
-    cuts_up.append(bm_box(X2 - 2.0, X2 + 8.0, CABLE_Y0, CABLE_Y1, CABLE_Z0, CABLE_Z1))
-    # 前壁过线槽 + 2颗电控舱内拧紧 08 的 M3 通孔 (Z=48.0mm, 配前部内部螺丝刀操作腔避开海绵槽!)
-    cuts_up.append(bm_box(PCBA_CX - 9.0, PCBA_CX + 9.0, Y_FRONT - 2.0, Y_FRONT + 8.0, Z_SPLIT + 2.0, Z_SPLIT + 10.0))
-    cuts_up.append(bm_box(X2 + 12.0, X3 - 12.0, Y_FRONT + 5.5, Y_FRONT + 30.0, Z_SPLIT - 1.0, 52.5))
-    for mx in (X2 + 22.0, X3 - 22.0):
-        cuts_up.append(bm_cylinder((mx, Y_FRONT + 3.0, Z_SPLIT + 13.0), 1.75, 14.0, segments=20, rot_euler=(math.pi/2, 0, 0)))
-    # 后壁 DC-099 (5.5×2.1mm) 金属螺纹电源母座圆孔: Ø11.2mm 贯通 + 内侧 Ø18.0×3.0mm 圆形减薄沉孔 (局部壁厚降至3.0mm轻松锁螺母!)
-    cuts_up.append(bm_cylinder((PCBA_CX, Y_TOTAL - 3.0, DC099_Z), 5.6, 12.0, segments=48, rot_euler=(math.pi/2, 0, 0)))
-    cuts_up.append(bm_cylinder((PCBA_CX, Y_TOTAL - 5.5, DC099_Z), 9.0, 5.0, segments=48, rot_euler=(math.pi/2, 0, 0)))
-
-    apply_bool_list(up, cuts_up, 'DIFFERENCE', col)
-
-    # V5.17 修复: 将电控舱内全部 5 颗 M3 热熔螺母座升级为「贴墙+连顶一体加强立柱」(0 悬空岛、0 干涉 V2.8 主板/08 螺丝/过线口!)
-    #   + 为便于背面 Y=296 竖立打印(支撑锐减 ~90%), 在 +Y 侧补足 45° 自支撑过渡斜肋!
-    def bm_tri_prism_z(pts_xy, z0, z1):
-        bm_t = bmesh.new()
-        vb = [bm_t.verts.new((x, y, z0)) for (x, y) in pts_xy]
-        vt = [bm_t.verts.new((x, y, z1)) for (x, y) in pts_xy]
-        bm_t.faces.new(list(reversed(vb)))
-        bm_t.faces.new(vt)
-        for i in range(len(pts_xy)):
-            j = (i + 1) % len(pts_xy)
-            bm_t.faces.new([vb[i], vb[j], vt[j], vt[i]])
-        bmesh.ops.recalc_face_normals(bm_t, faces=bm_t.faces)
-        return bm_t
-
-    boss_up = [
-        # 1) 前左 (345, 62): 圆柱 + 左墙/前墙拐角一体连桥 + 45° +Y 自支撑斜肋 (Z=35..44.0, 避让 X=356/Z=48 螺丝!)
-        bm_cylinder((345.0, 62.0, Z_SPLIT + 4.5), 4.5, 9.0, segments=24),
-        bm_box(337.0, 349.5, 55.0, 62.0, Z_SPLIT, 44.0),
-        bm_box(337.0, 345.0, 55.0, 66.5, Z_SPLIT, 44.0),
-        bm_tri_prism_z([(337.0, 66.5), (349.5, 66.5), (337.0, 79.0)], Z_SPLIT, 44.0),
-
-        # 2) 前右 (397, 62): 圆柱 + 贴前墙与右墙 L 型连梁 + 45° +Y 斜肋 (Z=35..43.5 严密低于上方 Z=48.0 08锁紧螺丝与螺丝刀通道!)
-        bm_cylinder((397.0, 62.0, Z_SPLIT + 4.25), 4.5, 8.5, segments=24),
-        bm_box(392.5, 417.0, 55.0, 66.5, Z_SPLIT, 43.5),
-        bm_tri_prism_z([(392.5, 66.5), (417.0, 66.5), (417.0, 91.0)], Z_SPLIT, 43.5),
-
-        # 3) 中左 (345, 167): 贯通直连左墙与内腔顶棚的实心加强立柱 (Z=35..62.5, 避开顶面扩压槽底 64.75 及后方 Y=174 主板!)
-        bm_cylinder((345.0, 167.0, Z_SPLIT + 13.75), 4.5, 27.5, segments=24),
-        bm_box(337.0, 345.0, 162.5, 171.5, Z_SPLIT, 62.5),
-
-        # 4) 中右 (397, 167): 贯通直连右墙与内腔顶棚的实心加强立柱 (Z=35..63.0, 左留 43mm 宽裕前控排线通道, 避开 Y=174 主板!)
-        bm_cylinder((397.0, 167.0, Z_SPLIT + 14.0), 4.5, 28.0, segments=24),
-        bm_box(397.0, 417.0, 162.5, 171.5, Z_SPLIT, 63.0),
-
-        # 5) 后左 (345, 271): 贯通直连左墙与内腔顶棚 + +Y 侧 45° 自支撑斜肋 (Z=35..81.0, 避开 Y=264 主板、265.5 过线口及 X=377 DC-099!)
-        bm_cylinder((345.0, 271.0, Z_SPLIT + 23.0), 4.5, 46.0, segments=24),
-        bm_box(337.0, 345.0, 266.5, 275.5, Z_SPLIT, 81.0),
-        bm_tri_prism_z([(337.0, 275.5), (349.5, 275.5), (337.0, 288.0)], Z_SPLIT, 81.0),
+    cuts_f = [
+        # 中央 74×226mm 上下全贯通敞开窗口 -> 彻底免除全部电控舱内部支撑!
+        bm_box(LID_X0, LID_X1, LID_Y0, LID_Y1, Z_SPLIT - 2.0, 120.0),
+        # 左侧 6mm 边框顶面延续 U 型海绵槽与 10.5mm 扩压槽 (与 05A2 顶盖及 01A 0.00mm 无缝对接!)
+        bm_slope_u_groove(X2 - 1.0, SEAL_X1, SEAL_Y0, SEAL_Y1, 'L', col),
+        bm_slope_groove_strip(SPREAD_R0 - 1.0, SPREAD_R1, SPREAD_Y0, SPREAD_Y1, depth=10.5),
+        # 左壁高位过线口 (对齐 01A 18.0×8.5mm, 完全位于 05A2 底面以下 +1.1mm!)
+        bm_box(X2 - 2.0, X2 + 8.0, CABLE_Y0, CABLE_Y1, CABLE_Z0, CABLE_Z1),
+        # 12mm 实心前壁: 18×8mm 前控过线直槽 + 2颗 08 锁紧 M3 通孔与后侧 Ø7.4mm 沉头孔 (敞开顶面直拧极爽!)
+        bm_box(PCBA_CX - 9.0, PCBA_CX + 9.0, Y_FRONT - 2.0, LID_Y0 + 2.0, Z_SPLIT + 2.0, Z_SPLIT + 10.0),
+        # 后壁 DC-099 (5.5×2.1mm) 金属螺纹电源母座圆孔 + 内侧 Ø18.0×3.0mm 圆形减薄沉孔
+        bm_cylinder((PCBA_CX, Y_TOTAL - 3.0, DC099_Z), 5.6, 12.0, segments=48, rot_euler=(math.pi/2, 0, 0)),
+        bm_cylinder((PCBA_CX, Y_TOTAL - 5.5, DC099_Z), 9.0, 5.0, segments=48, rot_euler=(math.pi/2, 0, 0)),
     ]
-    apply_bool_list(up, boss_up, 'UNION', col)
-    # 5 颗 M3×4 热熔螺母盲孔 (Ø4.1mm, 深 7.0mm 至 Z=42.0, 保证 (397,62) 顶部仍有 1.5mm 实心封顶不穿孔!)
-    m3_up_holes = [bm_cylinder((mx, my, Z_SPLIT + 2.75), 2.05, 8.5, segments=20) for mx, my in RIGHT_WING_M3_PTS]
-    apply_bool_list(up, m3_up_holes, 'DIFFERENCE', col)
+    for mx in (X2 + 22.0, X3 - 22.0):
+        cuts_f.append(bm_cylinder((mx, Y_FRONT + 3.0, Z_SPLIT + 13.0), 1.75, 14.0, segments=20, rot_euler=(math.pi/2, 0, 0)))
+        cuts_f.append(bm_cylinder((mx, Y_FRONT + 9.5, Z_SPLIT + 13.0), 3.70, 7.0, segments=24, rot_euler=(math.pi/2, 0, 0)))
+    apply_bool_list(up_frame, cuts_f, 'DIFFERENCE', col)
 
-    # --- 05B 右翼深炭黑底盖 (86 x 244 x 32 mm, V5.7 内建 4 颗 58.0×82.0 mm M3 螺柱直装 66×90mm V2.2 扩展母板!) ---
+    # 融合: (1) 5 颗贴床连墙实心 M3 底螺母座 (100% 连通 0 悬空 0 支撑) + (2) 4 处 45° 自支撑内嵌顶盖托台!
+    boss_f = [
+        # 前2颗 (345,62) & (397,62): 直接嵌入 12mm 实心前壁, Z=35..43.5 严密低于上方 Z=48.0 08螺丝沉孔!
+        bm_cylinder((345.0, 62.0, Z_SPLIT + 4.25), 4.5, 8.5, segments=24),
+        bm_cylinder((397.0, 62.0, Z_SPLIT + 4.25), 4.5, 8.5, segments=24),
+        # 中左 (345,167)、中右 (397,167)、后左 (345,271): 贴床 10mm 高实心连墙块 (3mm 深嵌入侧墙, 0 悬空 0 支撑, 避开主板与过线!)
+        bm_cylinder((345.0, 167.0, Z_SPLIT + 5.0), 4.5, 10.0, segments=24),
+        bm_box(337.0, 345.0, 162.5, 171.5, Z_SPLIT, Z_SPLIT + 10.0),
+        bm_cylinder((397.0, 167.0, Z_SPLIT + 5.0), 4.5, 10.0, segments=24),
+        bm_box(397.0, 417.0, 162.5, 171.5, Z_SPLIT, Z_SPLIT + 10.0),
+        bm_cylinder((345.0, 271.0, Z_SPLIT + 5.0), 4.5, 10.0, segments=24),
+        bm_box(337.0, 345.0, 266.5, 275.5, Z_SPLIT, Z_SPLIT + 10.0),
+    ]
+    # 4 处 45° 自支撑内嵌顶盖托台 (顶面严格平行 9.5° 于 z_top(y)-13.55, 下缘精确 45.0° 零支撑!)
+    for (tx, ty) in LID_M3_PTS:
+        is_left = (tx < 370.0)
+        y0_t, y1_t = ty - 6.0, ty + 6.0
+        zs0 = z_top(y0_t) - LID_T - 0.05
+        zs1 = z_top(y1_t) - LID_T - 0.05
+        zb0 = max(Z_SPLIT, zs0 - 14.0)
+        zb1 = max(Z_SPLIT, zs1 - 14.0)
+        bm_tab = bmesh.new()
+        if is_left:
+            prof0 = [(337.0, zb0), (340.0, zb0), (350.0, zs0 - 4.0), (350.0, zs0), (337.0, zs0)]
+            prof1 = [(337.0, zb1), (340.0, zb1), (350.0, zs1 - 4.0), (350.0, zs1), (337.0, zs1)]
+        else:
+            prof0 = [(417.0, zb0), (417.0, zs0), (404.0, zs0), (404.0, zs0 - 4.0), (414.0, zb0)]
+            prof1 = [(417.0, zb1), (417.0, zs1), (404.0, zs1), (404.0, zs1 - 4.0), (414.0, zb1)]
+        vf = [bm_tab.verts.new((x, y0_t, z)) for (x, z) in prof0]
+        vb = [bm_tab.verts.new((x, y1_t, z)) for (x, z) in prof1]
+        bm_tab.faces.new(list(reversed(vf)))
+        bm_tab.faces.new(vb)
+        for i in range(len(prof0)):
+            j = (i + 1) % len(prof0)
+            bm_tab.faces.new([vf[i], vf[j], vb[j], vb[i]])
+        bmesh.ops.recalc_face_normals(bm_tab, faces=bm_tab.faces)
+        boss_f.append(bm_tab)
+    apply_bool_list(up_frame, boss_f, 'UNION', col)
+
+    # 钻 5 颗底面 M3×4 热熔螺母盲孔 (深 6.5mm 至 Z=41.5, 距上方 Z=44.3 08沉孔留足 2.8mm 实体壁!) + 4 颗顶盖托台自支撑 M3×10 沉头孔!
+    holes_f = [bm_cylinder((mx, my, Z_SPLIT + 2.5), 2.05, 8.0, segments=20) for mx, my in RIGHT_WING_M3_PTS]
+    for (tx, ty) in LID_M3_PTS:
+        p_seat = Vector((tx, ty, z_top(ty) - LID_T - 0.05))
+        # 37.8° 陡锥自支撑阶梯沉头孔 (沿顶面法线 n_top: 计入9.5°斜角后仍严格<48°, 下部Ø6.6沉头+2.0mm锥面+上部Ø3.5光孔, 适配M3×10螺丝!)
+        bm_cb = bm_revolved_hole(0.0, 0.0, [
+            (3.3, -15.0),
+            (3.3, -6.00),
+            (1.75, -4.00),
+            (1.75,  2.50),
+        ], segments=24)
+        bmesh.ops.transform(bm_cb, matrix=Matrix.Translation(p_seat) @ Euler(lid_rot, 'XYZ').to_matrix().to_4x4(), verts=bm_cb.verts)
+        holes_f.append(bm_cb)
+    apply_bool_list(up_frame, holes_f, 'DIFFERENCE', col)
+
+    # --- 05A2 右翼纯平内嵌顶盖 (73.6 × 225.6 × 13.5 mm, 底面 100% 纯平无前槽, 导出自动放平 Z=0 100% 零支撑!) ---
+    lx0, lx1 = LID_X0 + LID_CLR, LID_X1 - LID_CLR
+    ly0, ly1 = LID_Y0 + LID_CLR, LID_Y1 - LID_CLR
+    bm_lid = bmesh.new()
+    vs_l = [
+        bm_lid.verts.new((lx0, ly0, z_top(ly0) - LID_T)), bm_lid.verts.new((lx1, ly0, z_top(ly0) - LID_T)),
+        bm_lid.verts.new((lx1, ly1, z_top(ly1) - LID_T)), bm_lid.verts.new((lx0, ly1, z_top(ly1) - LID_T)),
+        bm_lid.verts.new((lx0, ly0, z_top(ly0))),         bm_lid.verts.new((lx1, ly0, z_top(ly0))),
+        bm_lid.verts.new((lx1, ly1, z_top(ly1))),         bm_lid.verts.new((lx0, ly1, z_top(ly1))),
+    ]
+    for f in [(0,3,2,1),(4,5,6,7),(0,1,5,4),(2,3,7,6),(0,4,7,3),(1,2,6,5)]:
+        bm_lid.faces.new([vs_l[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm_lid, faces=bm_lid.faces)
+    up_lid = create_mesh_obj("05A2_Right_Wing_Top_Lid", bm_lid, col, mats["braun_shell"])
+
+    cuts_lid = [
+        # 顶面海绵 U 型槽 + 10.5mm 扩压槽 (底留 3.0mm 气密实心壁, 放平打印时均朝正上方 0 支撑!)
+        bm_slope_u_groove(X2 - 1.0, SEAL_X1, SEAL_Y0, SEAL_Y1, 'L', col),
+        bm_slope_groove_strip(SPREAD_R0 - 1.0, SPREAD_R1, SPREAD_Y0, SPREAD_Y1, depth=10.5),
+    ]
+    # 底面 4 颗 M3×4 热熔螺母盲孔 (垂直于纯平底面, 深 6.5mm, 顶部余 ≥ 5.2mm 实体绝不穿顶!)
+    for (tx, ty) in LID_M3_PTS:
+        p_in = Vector((tx, ty, z_top(ty) - LID_T)) + n_top * 2.5
+        cuts_lid.append(bm_cylinder(p_in, 2.05, 8.0, segments=20, rot_euler=lid_rot))
+    apply_bool_list(up_lid, cuts_lid, 'DIFFERENCE', col)
+
+    # --- 05B 右翼透明浅蓝底盖 (86 x 244 x 32 mm, 内建 4 颗 58.0×82.0 mm M3 螺柱直装 66×90mm V2.8 扩展母板!) ---
     bm_bot = bm_box(X2, X3, Y_FRONT, Y_TOTAL, Z_BASE_BOT, Z_SPLIT)
     bot = create_mesh_obj("05B_Right_Elec_Wing_Bottom", bm_bot, col, mats["ice_blue_petg"])
     bevel_selected_outer_edges(
@@ -1034,7 +1082,7 @@ def build_right_elec_wing(col, mats):
     for mx, my in RIGHT_WING_M3_PTS:
         cuts_bot.append(bm_revolved_hole(mx, my, m3_hole_profile, segments=20))
     apply_bool_list(bot, cuts_bot, 'DIFFERENCE', col)
-    return up, bot
+    return up_frame, up_lid, bot
 
 
 # ==============================================================================
@@ -1493,10 +1541,9 @@ def audit_and_export_stls(printable_objs, tmp_col):
             obj.location = Vector((0.0, 0.0, GRILLE_THICK / 2.0))
             obj.rotation_euler = (0.0, 0.0, 0.0)
             bpy.context.view_layer.update()
-        elif obj.name == "05A_Right_Elec_Wing_Upper":
-            # V5.17: 自动旋转 Rx(-90°) 使大面积纯平后壁 Y=296 (5022mm²) 贴床竖立打印 (高 244mm 适配 256³ 热床):
-            # 整个 74×232mm 电控舱顶棚转为 80.5° 自支撑陡壁 -> 支撑面积骤减 ~90%, 三大拼接面 Z=35/X=334/Y=52 全纯平零阶梯纹!
-            obj.rotation_euler = (-math.pi / 2.0, 0.0, 0.0)
+        elif obj.name == "05A2_Right_Wing_Top_Lid":
+            # V5.17 方案 A: 自动旋转 Rx(-9.5°) 将 05A2 纯平底面贴床 Z=0 (厚 13.5mm), 顶面纯水平 0 台阶纹 + 100% 零支撑!
+            obj.rotation_euler = (-math.radians(TILT_DEG), 0.0, 0.0)
             obj.location = Vector((0.0, 0.0, 0.0))
             bpy.context.view_layer.update()
             world_verts = [obj.matrix_world @ v.co for v in obj.data.vertices]
@@ -1523,7 +1570,7 @@ def audit_and_export_stls(printable_objs, tmp_col):
             bpy.context.view_layer.update()
         bpy.ops.wm.stl_export(filepath=os.path.join(STL_DIR, f"{obj.name}.stl"),
                               export_selected_objects=True, global_scale=1.0, use_scene_unit=False, apply_modifiers=True)
-        if obj.name in ("01B_Top_Braun_Grille", "05A_Right_Elec_Wing_Upper", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay"):
+        if obj.name in ("01B_Top_Braun_Grille", "05A2_Right_Wing_Top_Lid", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay"):
             obj.location = saved_loc
             obj.rotation_euler = saved_rot
             bpy.context.view_layer.update()
@@ -1798,7 +1845,7 @@ def main():
     p02 = build_core_lower_base(col_petg, mats)
     p03 = build_dust_filter_drawer(col_petg, mats)
     p04a, p04b = build_left_wing(col_petg, mats)
-    p05a, p05b = build_right_elec_wing(col_petg, mats)
+    p05a1, p05a2, p05b = build_right_elec_wing(col_petg, mats)
     p06, p07, p08 = build_front_modules(col_petg, mats)
     p09 = build_tpu_parts(col_tpu, mats)
     p10, p10_inlay = build_ec11_knob(col_petg, mats)
@@ -1807,7 +1854,7 @@ def main():
     build_hardware_visuals(col_hw, mats)
     build_cad_dimensions(col_dim, mats)
 
-    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a, p05b, p06, p07, p08, p09, p10, p10_inlay, p11]
+    printable_objs = [p01a, p01b, p02, p03, p04a, p04b, p05a1, p05a2, p05b, p06, p07, p08, p09, p10, p10_inlay, p11]
     audit_and_export_stls(printable_objs, col_studio)
     export_knob_dualcolor_3mf(p10, p10_inlay, os.path.join(STL_DIR, "10_EC11_Braun_Knob_AMS_DualColor.3mf"))
 
@@ -1818,7 +1865,7 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
     if os.environ.get("SKIP_RENDER") == "1":
-        print("SKIP_RENDER=1 set. V5.16 Translucent Ice-Blue Edition Blend & 15 STLs + 3MF saved.")
+        print("SKIP_RENDER=1 set. V5.17 Zero-Support Split-05A Edition Blend & 16 STLs + 3MF saved.")
         return
 
     # 1) 隐藏尺寸层 -> 渲染 V5.8 主视角、08纯平前控特写、外侧45°倒角零台阶验收特写、后背DC-099视角!
