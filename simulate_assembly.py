@@ -90,7 +90,8 @@ def build_assembly_animation():
     g_grille = ["01B_Top_Braun_Grille"]
     g_fans = ["HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_L_Rotor",
               "HW_Thermalright_B12E_R_Frame", "HW_Thermalright_B12E_R_Rotor"]
-    g_wings_up = ["04A_Left_Wing_Upper", "05A_Right_Elec_Wing_Upper", "HW_DC099_Power_Jack"]
+    g_wings_up = ["04A_Left_Wing_Upper", "05A1_Right_Wing_Frame", "HW_DC099_Power_Jack"]
+    g_right_lid = ["05A2_Right_Wing_Top_Lid"]
     g_front_shell = ["06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "HW_Braun_Orange_Dot"]
     g_console_back = ["HW_Xinwei_177_TFT_PCB", "HW_TFT_177_Display", "HW_EC11_Bare_Encoder"]
     g_console_knob = ["10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay"]
@@ -124,11 +125,15 @@ def build_assembly_animation():
         grille_obj.location = g_base
         grille_obj.keyframe_insert(data_path="location", frame=34)
 
-    # Step 2 (F36~60): 04A 左翼上壳 & 05A 右翼电控上壳严格沿 +Z 自下而上滑入落地燕尾槽
+    # Step 2 (F36~60): 04A 左翼上壳 & 05A1 右翼电控外框沿 +Z 滑入燕尾 -> F82~94 05A2 纯平顶盖从上方落位锁紧!
     key_vis(g_wings_up, 1, False)
     key_vis(g_wings_up, 36, True)
     key_loc(g_wings_up, 36, (0, 0, -85))
     key_loc(g_wings_up, 60, (0, 0, 0))
+    key_vis(g_right_lid, 1, False)
+    key_vis(g_right_lid, 82, True)
+    key_loc(g_right_lid, 82, (0, 0, 72))
+    key_loc(g_right_lid, 94, (0, 0, 0))
 
     # Step 3 (F62~92): 右前操控盒完成屏/EC11/双色3D打印博朗旋钮前后夹装 -> 前脸三段沿 +Y 平贴合拢
     key_vis(g_front_shell + g_console_back + g_console_knob, 1, False)
@@ -260,10 +265,11 @@ def run_dynamic_collision_audit(scene):
     checks = [
         (10,  ["HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_R_Frame"], ["01A_Core_Fan_Housing"], "Step1a 双扇顶装落入01A托板"),
         (27,  ["01B_Top_Braun_Grille"], ["01A_Core_Fan_Housing", "HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_R_Frame"], "Step1b 01B平铺格栅板落位"),
-        (48,  ["04A_Left_Wing_Upper", "05A_Right_Elec_Wing_Upper"], ["01A_Core_Fan_Housing", "HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_R_Frame"], "Step2 燕尾竖直滑入"),
+        (48,  ["04A_Left_Wing_Upper", "05A1_Right_Wing_Frame"], ["01A_Core_Fan_Housing", "HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_R_Frame"], "Step2 燕尾竖直滑入"),
         (69,  ["HW_Xinwei_177_TFT_PCB", "HW_EC11_Bare_Encoder", "10_EC11_Braun_Knob"], ["08_Front_Right_Console"], "Step3a 操控盒裸屏直装1.8寸ST7735与EC11博朗旋钮"),
-        (84,  ["06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"], ["01A_Core_Fan_Housing", "04A_Left_Wing_Upper", "05A_Right_Elec_Wing_Upper"], "Step3b 前脸三段推贴合拢"),
-        (113, ["02_Core_Lower_Intake_Base", "04B_Left_Wing_Bottom", "05B_Right_Elec_Wing_Bottom", "HW_Carrier_PCB_66x90", "HW_ESP32_S3_DevKitC1", "HW_MINI560_5V_Buck", "HW_Cap_470uF_25V", "HW_Cap_470uF_10V", "HW_U_LVL_DIP14"], ["01A_Core_Fan_Housing", "04A_Left_Wing_Upper", "05A_Right_Elec_Wing_Upper", "07_Front_Center_Bar"], "Step4 底盖与66x90 V2.8扩展母板同步封底"),
+        (84,  ["06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"], ["01A_Core_Fan_Housing", "04A_Left_Wing_Upper", "05A1_Right_Wing_Frame"], "Step3b 前脸三段推贴合拢"),
+        (88,  ["05A2_Right_Wing_Top_Lid"], ["01A_Core_Fan_Housing", "05A1_Right_Wing_Frame", "08_Front_Right_Console"], "Step3c 05A2纯平内嵌顶盖垂直落位"),
+        (113, ["02_Core_Lower_Intake_Base", "04B_Left_Wing_Bottom", "05B_Right_Elec_Wing_Bottom", "HW_Carrier_PCB_66x90", "HW_ESP32_S3_DevKitC1", "HW_MINI560_5V_Buck", "HW_Cap_470uF_25V", "HW_Cap_470uF_10V", "HW_U_LVL_DIP14"], ["01A_Core_Fan_Housing", "04A_Left_Wing_Upper", "05A1_Right_Wing_Frame", "05A2_Right_Wing_Top_Lid", "07_Front_Center_Bar"], "Step4 底盖与66x90 V2.8扩展母板同步封底"),
         (150, ["03_Dust_Filter_Drawer"], ["01A_Core_Fan_Housing", "02_Core_Lower_Intake_Base", "07_Front_Center_Bar"], "Step6 防尘抽屉水平滑入"),
     ]
 
