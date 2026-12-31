@@ -761,15 +761,17 @@ def build_core_upper_plenum(col, mats):
 
     # 融合前舱承重与紧固骨架 (全部单壳连通、100% 零悬垂零支撑!):
     #   (a) 中段 2 颗 CORE_M3_PTS 贴床连墙实心底螺母座 (92.5, 117.5) & (327.5, 117.5)
-    #   (b) 中央 4.0mm 通高纵贯承重主筋 (将 232mm 跨度一分为二至 114mm, 稳托 2.4kg+ 游戏本!)
+    #   (b) 位置 B 左右对称双 3.2mm 黄金比例承重纵筋 (X=163.0 / 257.0, 210±47mm, 精准平分3颗07螺丝中点、完全避让X=210中螺丝!)
     #   (c) 前后连续 45° 自支撑托檐 (Y=64..68 & Y=126..131, 严密托住 01C 前后边缘!)
-    #   (d) 4 颗 Z=35 贴床落地零悬垂角柱 (11×14.5mm, 完全包覆 9.5° 斜向沉孔零露头!)
+    #   (d) 4 颗 Z=35 贴床落地全半圆 D 型螺丝柱 (R=6.3mm, 完全包覆 9.5° 斜向沉孔零露头!)
     bosses = [
         bm_cylinder((X1 + 6.5, 117.5, Z_SPLIT + 5.0), 4.5, 10.0, segments=24),
         bm_box(X1 + 2.0, X1 + 8.5, 113.0, 122.0, Z_SPLIT, Z_SPLIT + 10.0),
         bm_cylinder((X2 - 6.5, 117.5, Z_SPLIT + 5.0), 4.5, 10.0, segments=24),
         bm_box(X2 - 8.5, X2 - 2.0, 113.0, 122.0, Z_SPLIT, Z_SPLIT + 10.0),
-        bm_wedge_y(X_CENTER - 2.0, X_CENTER + 2.0, CORE_LID_Y0 - 1.5, CORE_LID_Y1 + 1.5, Z_SPLIT,
+        bm_wedge_y(X_CENTER - 47.0 - 1.6, X_CENTER - 47.0 + 1.6, CORE_LID_Y0 - 1.5, CORE_LID_Y1 + 1.5, Z_SPLIT,
+                   z_top(CORE_LID_Y0) - CORE_LID_T - 0.05, z_top(CORE_LID_Y1) - CORE_LID_T - 0.05),
+        bm_wedge_y(X_CENTER + 47.0 - 1.6, X_CENTER + 47.0 + 1.6, CORE_LID_Y0 - 1.5, CORE_LID_Y1 + 1.5, Z_SPLIT,
                    z_top(CORE_LID_Y0) - CORE_LID_T - 0.05, z_top(CORE_LID_Y1) - CORE_LID_T - 0.05),
     ]
 
