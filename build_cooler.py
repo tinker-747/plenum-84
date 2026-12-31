@@ -803,13 +803,38 @@ def build_core_upper_plenum(col, mats):
     bmesh.ops.recalc_face_normals(bm_rl, faces=bm_rl.faces)
     bosses.append(bm_rl)
 
-    # 4 颗 Z=35 贴床落地零悬垂螺丝角柱
+    # 4 颗 Z=35 贴床落地全半圆 D 型螺丝柱 (R=6.3mm, 与后方两颗半圆底柱及左右翼 04A1/05A1 螺柱 100% 同款造型语言, 零悬垂!)
     for (tx, ty) in CORE_LID_M3_PTS:
         is_left = (tx < X_CENTER)
-        px0, px1 = (CORE_LID_X0 - 2.0, CORE_LID_X0 + 11.0) if is_left else (CORE_LID_X1 - 11.0, CORE_LID_X1 + 2.0)
-        py0, py1 = ty - 6.0, ty + 8.5
-        bosses.append(bm_wedge_y(px0, px1, py0, py1, Z_SPLIT,
-                                 z_top(py0) - CORE_LID_T - 0.05, z_top(py1) - CORE_LID_T - 0.05))
+        x_wall = CORE_LID_X0 if is_left else CORE_LID_X1
+        yc = 75.2 if ty < 90.0 else 103.8
+        r_d = 6.3
+        x_embed = (x_wall - 2.0) if is_left else (x_wall + 2.0)
+        segs = 20
+        pts = []
+        if is_left:
+            pts.append((x_embed, yc - r_d))
+            for i in range(segs + 1):
+                a = -math.pi / 2.0 + math.pi * i / segs
+                pts.append((tx + r_d * math.cos(a), yc + r_d * math.sin(a)))
+            pts.append((x_embed, yc + r_d))
+        else:
+            pts.append((x_embed, yc + r_d))
+            for i in range(segs + 1):
+                a = math.pi / 2.0 + math.pi * i / segs
+                pts.append((tx + r_d * math.cos(a), yc + r_d * math.sin(a)))
+            pts.append((x_embed, yc - r_d))
+        bm_dp = bmesh.new()
+        v_bot = [bm_dp.verts.new((x, y, Z_SPLIT)) for (x, y) in pts]
+        v_top = [bm_dp.verts.new((x, y, z_top(y) - CORE_LID_T - 0.05)) for (x, y) in pts]
+        bm_dp.faces.new(list(reversed(v_bot)))
+        bm_dp.faces.new(v_top)
+        n_p = len(pts)
+        for i in range(n_p):
+            j = (i + 1) % n_p
+            bm_dp.faces.new([v_bot[i], v_bot[j], v_top[j], v_top[i]])
+        bmesh.ops.recalc_face_normals(bm_dp, faces=bm_dp.faces)
+        bosses.append(bm_dp)
     apply_bool_list(obj, bosses, 'UNION', col)
 
     # 钻 6 颗底面 CORE_M3_PTS 热熔螺母盲孔 + 4 颗 37.8° 免支撑锥台 M3×10 沉头孔!
