@@ -119,12 +119,21 @@ GROOVE_D = 1.8
 SPREAD_L0, SPREAD_L1 = 50.0, X1
 SPREAD_R0, SPREAD_R1 = X2, 370.0
 
-# 右电控翼 (X=334..420, 中心 377.0) — V5.7 V2.2 66×90mm 四合一双路ARGB扩展母板终版 (Mesh × Trace 联合定型!)
-#   - 后壁: DC-099 (5.5×2.1mm) 金属螺纹圆口母座 (Ø11.2mm 贯通 + 内侧 Ø18×3mm 减薄至3.0mm壁厚!)
-#   - 05B 底盖: 4 颗高 3.0mm 的 M3 热熔螺柱 (精确整数孔距 58.0 × 82.0 mm, 直装 66.0 × 90.0 mm V2.2 扩展母板!)
-#   - 母板位置: X: 345.0..411.0 (66mm), Y: 174.0..264.0 (90mm), 左留5mm穿线余量, 后留29mm给DC-099与VH3.96!
+# 右电控翼 (X=334..420, 中心 377.0) — V5.22 Type-C PD 12V 诱骗器 (CH224K 23×11mm) + V2.8/V2.9 扩展母板!
+#   - 后壁: 单层贯通 14.0×7.5mm 博朗跑道孔 (顶部仅 6.5mm 短桥, 100% 零支撑!) + 贴床 Z=35 宽裕 U 槽 (12.0×24.0mm)
+#           + 中央 4.2mm 实心防推挡柱 + 双出线槽 + 2×圆角 M2×3 热熔柱 + 05C_PD_Clamp 微型压条 (压住金属Type-C壳!)
+#   - 05B 底盖: 4 颗高 3.0mm 的 M3 热熔螺柱 (精确整数孔距 58.0 × 82.0 mm, 直装 66.0 × 90.0 mm 扩展母板!)
 PCBA_CX = X2 + X_WING / 2.0      # 377.0
-DC099_Z = 47.0                   # 后壁 DC-099 中心高度 (Ø18内沉孔 Z=38..56, 严密落于05A内!)
+PD_FLOOR_Z = Z_SPLIT + 3.5       # 38.5 (3.5mm 实心贴床底座, 零支撑!)
+PD_PCB_W = 12.0                  # 11.0mm PCB + 1.0mm 宽松公差 (单边 +0.5mm)
+PD_PCB_L = 24.0                  # 23.0mm PCB + 1.0mm 宽松公差
+PD_Y_FRONT = 294.5               # Type-C 端面距后表面仅 1.5mm, 任何粗头 100W 线直插到底!
+PD_Y_BACK = PD_Y_FRONT - PD_PCB_L  # 270.5 (距前方主板 Y=264.0 留足 +6.5mm 焊线净空!)
+PD_USBC_ZC = PD_FLOOR_Z + 1.6 + 1.63  # 41.73 (标准 1.6mm 板 + 3.26mm Type-C 金属壳中心)
+PD_WALL_TOP = 44.2               # 0.84mm 高于 43.36mm Type-C 顶面
+PD_M2_PITCH = 21.0
+PD_M2_Y = 286.0
+PD_M2_XS = (PCBA_CX - PD_M2_PITCH / 2.0, PCBA_CX + PD_M2_PITCH / 2.0)  # 366.5, 387.5
 CARRIER_X0, CARRIER_X1 = 345.0, 411.0
 CARRIER_Y0, CARRIER_Y1 = 174.0, 264.0
 CARRIER_STANDOFF_H = 3.0
@@ -443,6 +452,37 @@ def bm_box(x0, x1, y0, y1, z0, z1):
     ]
     for f in [(0,3,2,1),(4,5,6,7),(0,1,5,4),(2,3,7,6),(1,2,6,5),(3,0,4,7)]:
         bm.faces.new([verts[i] for i in f])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return bm
+
+
+def bm_rounded_rect_z(x0, x1, y0, y1, z0, z1, r, segs=12):
+    """沿 Z 轴拉伸的 XY 圆角矩形实体 (0 悬垂、单壳水密, 用于圆角热熔柱与微型压条!)"""
+    r = min(r, (x1 - x0) / 2.0 - 1e-4, (y1 - y0) / 2.0 - 1e-4)
+    corners = [
+        (x1 - r, y0 + r, -math.pi / 2.0, 0.0),
+        (x1 - r, y1 - r, 0.0, math.pi / 2.0),
+        (x0 + r, y1 - r, math.pi / 2.0, math.pi),
+        (x0 + r, y0 + r, math.pi, 1.5 * math.pi),
+    ]
+    pts = []
+    for cx, cy, a0, a1 in corners:
+        for i in range(segs + 1):
+            a = a0 + (a1 - a0) * i / segs
+            p = (cx + r * math.cos(a), cy + r * math.sin(a))
+            if not pts or (p[0] - pts[-1][0])**2 + (p[1] - pts[-1][1])**2 > 1e-6:
+                pts.append(p)
+    if (pts[0][0] - pts[-1][0])**2 + (pts[0][1] - pts[-1][1])**2 < 1e-6:
+        pts.pop()
+    bm = bmesh.new()
+    vb = [bm.verts.new((x, y, z0)) for (x, y) in pts]
+    vt = [bm.verts.new((x, y, z1)) for (x, y) in pts]
+    bm.faces.new(list(reversed(vb)))
+    bm.faces.new(vt)
+    n = len(pts)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new([vb[i], vb[j], vt[j], vt[i]])
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     return bm
 
@@ -1192,9 +1232,6 @@ def build_right_elec_wing(col, mats):
         bm_box(X2 - 2.0, X2 + 8.0, CABLE_Y0, CABLE_Y1, CABLE_Z0, CABLE_Z1),
         # 12mm 实心前壁: 18×8mm 前控过线直槽 + 2颗 08 锁紧 M3 通孔与后侧 Ø7.4mm 沉头孔 (敞开顶面直拧极爽!)
         bm_box(PCBA_CX - 9.0, PCBA_CX + 9.0, Y_FRONT - 2.0, LID_Y0 + 2.0, Z_SPLIT + 2.0, Z_SPLIT + 10.0),
-        # 后壁 DC-099 (5.5×2.1mm) 金属螺纹电源母座圆孔 + 内侧 Ø18.0×3.0mm 圆形减薄沉孔
-        bm_cylinder((PCBA_CX, Y_TOTAL - 3.0, DC099_Z), 5.6, 12.0, segments=48, rot_euler=(math.pi/2, 0, 0)),
-        bm_cylinder((PCBA_CX, Y_TOTAL - 5.5, DC099_Z), 9.0, 5.0, segments=48, rot_euler=(math.pi/2, 0, 0)),
     ]
     for mx in (X2 + 22.0, X3 - 22.0):
         cuts_f.append(bm_cylinder((mx, Y_FRONT + 3.0, Z_SPLIT + 13.0), 1.75, 14.0, segments=20, rot_euler=(math.pi/2, 0, 0)))
@@ -1238,9 +1275,12 @@ def build_right_elec_wing(col, mats):
             bm_tab.faces.new([vf[i], vf[j], vb[j], vb[i]])
         bmesh.ops.recalc_face_normals(bm_tab, faces=bm_tab.faces)
         boss_f.append(bm_tab)
+    # V5.22 CH224K Type-C PD 12V 诱骗器贴床 U 型限位座 + 两侧 R=4.0mm 圆角 M2 热熔螺柱 (零悬垂零支撑!)
+    boss_f.append(bm_rounded_rect_z(PCBA_CX - 8.5, PCBA_CX + 8.5, PD_Y_BACK - 2.2, 293.0, Z_SPLIT, PD_WALL_TOP, r=2.5, segs=12))
+    boss_f.append(bm_rounded_rect_z(PD_M2_XS[0] - 4.0, PD_M2_XS[1] + 4.0, PD_M2_Y - 4.0, 293.0, Z_SPLIT, PD_WALL_TOP, r=4.0, segs=14))
     apply_bool_list(up_frame, boss_f, 'UNION', col)
 
-    # 钻 5 颗底面 M3×4 热熔螺母盲孔 (深 6.5mm 至 Z=41.5, 距上方 Z=44.3 08沉孔留足 2.8mm 实体壁!) + 4 颗顶盖托台自支撑 M3×10 沉头孔!
+    # 钻 5 颗底面 M3×4 热熔螺母盲孔 + 4 颗顶盖托台自支撑 M3×10 沉头孔 + CH224K 宽松 U 槽 + 单层贯通 14.0×7.5mm 跑道口 + 2×M2 孔!
     holes_f = [bm_cylinder((mx, my, Z_SPLIT + 2.5), 2.05, 8.0, segments=20) for mx, my in RIGHT_WING_M3_PTS]
     for (tx, ty) in LID_M3_PTS:
         p_seat = Vector((tx, ty, z_top(ty) - LID_T - 0.05))
@@ -1253,7 +1293,23 @@ def build_right_elec_wing(col, mats):
         ], segments=24)
         bmesh.ops.transform(bm_cb, matrix=Matrix.Translation(p_seat) @ Euler(lid_rot, 'XYZ').to_matrix().to_4x4(), verts=bm_cb.verts)
         holes_f.append(bm_cb)
+    # CH224K 宽松 PCB 槽 (12.0 × 24.0 mm, 底面 Z=38.5) + 中央 4.2mm 实心防推挡柱两侧 +/- 双出线通道
+    holes_f.append(bm_box(PCBA_CX - PD_PCB_W / 2.0, PCBA_CX + PD_PCB_W / 2.0, PD_Y_BACK, LID_Y1 + 0.5, PD_FLOOR_Z, PD_WALL_TOP + 2.0))
+    holes_f.append(bm_box(PCBA_CX - PD_PCB_W / 2.0, PCBA_CX - 2.1, PD_Y_BACK - 3.5, PD_Y_BACK + 0.5, PD_FLOOR_Z, PD_WALL_TOP + 2.0))
+    holes_f.append(bm_box(PCBA_CX + 2.1, PCBA_CX + PD_PCB_W / 2.0, PD_Y_BACK - 3.5, PD_Y_BACK + 0.5, PD_FLOOR_Z, PD_WALL_TOP + 2.0))
+    # 单层贯通 14.0 × 7.5 mm 博朗跑道形 Type-C 插孔 (横跨 6.0mm 实心后壁, 顶部仅 6.5mm 短桥, 100% 零支撑!)
+    holes_f.append(bm_stadium_y(PCBA_CX, LID_Y1 - 0.5, Y_TOTAL + 2.0, PD_USBC_ZC, 7.5, 14.0))
+    # 2 颗 M2×3 黄铜热熔螺母盲孔 (Ø3.1 × 4.6mm 深, 从敞开顶部 90° 垂直压入!)
+    for mx in PD_M2_XS:
+        holes_f.append(bm_cylinder((mx, PD_M2_Y, PD_WALL_TOP - 2.2), 1.55, 4.8, segments=20))
     apply_bool_list(up_frame, holes_f, 'DIFFERENCE', col)
+
+    # --- 05C CH224K 微型 M2 锁紧压条 (29.0 × 8.0 × 3.85 mm, 导出自动 Rx(180°) 顶面贴床 Z=0, 100% 零支撑!) ---
+    bm_cl = bm_rounded_rect_z(PD_M2_XS[0] - 4.0, PD_M2_XS[1] + 4.0, PD_M2_Y - 4.0, PD_M2_Y + 4.0, PD_WALL_TOP, PD_WALL_TOP + 3.2, r=4.0, segs=16)
+    pd_clamp = create_mesh_obj("05C_PD_Clamp", bm_cl, col, mats["braun_shell"])
+    # 下伸 0.65mm 压垫 (Z=43.55..44.5, 宽 9.6mm) 精准压在不锈钢 Type-C 壳上方 (留 +0.19mm 防压裂余量, 兼容 1.2/1.6mm 板厚!)
+    apply_bool_list(pd_clamp, [bm_box(PCBA_CX - 4.8, PCBA_CX + 4.8, 287.2, PD_M2_Y + 3.8, 43.55, PD_WALL_TOP + 0.5)], 'UNION', col)
+    apply_bool_list(pd_clamp, [bm_cylinder((mx, PD_M2_Y, PD_WALL_TOP + 1.6), 1.20, 6.0, segments=20) for mx in PD_M2_XS], 'DIFFERENCE', col)
 
     # --- 05A2 右翼纯平内嵌顶盖 (73.6 × 225.6 × 13.5 mm, 底面 100% 纯平无前槽, 导出自动放平 Z=0 100% 零支撑!) ---
     lx0, lx1 = LID_X0 + LID_CLR, LID_X1 - LID_CLR
@@ -1327,7 +1383,7 @@ def build_right_elec_wing(col, mats):
     for mx, my in RIGHT_WING_M3_PTS:
         cuts_bot.append(bm_revolved_hole(mx, my, m3_hole_profile, segments=20))
     apply_bool_list(bot, cuts_bot, 'DIFFERENCE', col)
-    return up_frame, up_lid, bot
+    return up_frame, up_lid, bot, pd_clamp
 
 
 # ==============================================================================
@@ -1651,13 +1707,19 @@ def build_hardware_visuals(col, mats):
     create_mesh_obj("HW_Cap_470uF_10V", bm_cylinder((CARRIER_X0 + 5.20, CARRIER_Y1 - 17.50, z_pcb + 1.7 + 3.85), 3.15, 7.7, segments=24), col, mats["metal_silver"])
     # 4) U_LVL SN74AHCT125N DIP-14 + IC座 (横置右下居中 X_pcb=47.50, Y_pcb=11.80, 19.3×9.6×7.0mm, 严密避开双 Type-C 插头下沿!)
     create_mesh_obj("HW_U_LVL_DIP14", bm_box(CARRIER_X0 + 47.50 - 9.65, CARRIER_X0 + 47.50 + 9.65, CARRIER_Y1 - 11.80 - 4.80, CARRIER_Y1 - 11.80 + 4.80, z_pcb + 1.7, z_pcb + 8.7), col, mats["braun_dark"])
-    # 5) DC-099 (5.5×2.1mm) 金属螺纹圆口电源母座 (外露精致金属圆环 + 内侧 M11 锁紧螺母!)
-    dc_bms = [
-        bm_cylinder((PCBA_CX, Y_TOTAL + 1.3, DC099_Z), 7.0, 2.4, segments=36, rot_euler=(math.pi/2, 0, 0)),
-        bm_cylinder((PCBA_CX, Y_TOTAL - 9.4, DC099_Z), 5.4, 19.0, segments=36, rot_euler=(math.pi/2, 0, 0)),
-        bm_cylinder((PCBA_CX, Y_TOTAL - 4.6, DC099_Z), 7.8, 2.8, segments=6, rot_euler=(math.pi/2, 0, 0)),
+    # 5) V5.22 CH224K Type-C PD 12V 诱骗器实景参考件 (23.0 × 11.0 × 1.6mm + 银色 Type-C 金属母座, 端面位于 Y=294.5!)
+    y_pd1 = PD_Y_FRONT; y_pd0 = y_pd1 - 23.0
+    pd_bms = [
+        bm_box(PCBA_CX - 5.5, PCBA_CX + 5.5, y_pd0, y_pd1, PD_FLOOR_Z, PD_FLOOR_Z + 1.6),
+        bm_box(PCBA_CX - 2.5, PCBA_CX + 2.5, y_pd0 + 9.0, y_pd0 + 14.0, PD_FLOOR_Z + 1.6, PD_FLOOR_Z + 3.1),
     ]
-    create_mesh_obj("HW_DC099_Power_Jack", merge_bms(dc_bms), col, mats["metal_silver"])
+    create_mesh_obj("HW_CH224K_PD_Module", merge_bms(pd_bms), col, mats["braun_dark"])
+    usbc_vis = create_mesh_obj(
+        "HW_CH224K_TypeC_Shell",
+        bm_stadium_y(PCBA_CX, y_pd1 - 7.4, y_pd1, PD_USBC_ZC, 3.26, 9.0),
+        col, mats["metal_silver"]
+    )
+    apply_bool_list(usbc_vis, [bm_stadium_y(PCBA_CX, y_pd1 - 6.0, y_pd1 + 1.0, PD_USBC_ZC, 2.55, 8.30)], 'DIFFERENCE', col)
 
     slope_rot = (math.pi / 4.0, 0.0, 0.0)
     n_out = Vector((0.0, -math.sqrt(0.5), math.sqrt(0.5)))
@@ -1814,6 +1876,8 @@ def export_heatset_modifier_for_obj(obj, tmp_col):
     elif obj.name == "05A1_Right_Wing_Frame":
         for (mx, my) in RIGHT_WING_M3_PTS:
             bms.append(bm_cylinder((mx, my, Z_SPLIT + 5.0), 6.5, 10.5, segments=24))
+        for mx in PD_M2_XS:
+            bms.append(bm_cylinder((mx, PD_M2_Y, PD_WALL_TOP - 2.4), 4.5, 5.4, segments=20))
     elif obj.name == "05A2_Right_Wing_Top_Lid":
         for (tx, ty) in [(345.0, 104.0), (409.0, 104.0), (345.0, 282.0), (409.0, 282.0)]:
             p_in = Vector((tx, ty, z_top(ty) - 13.5)) + n_top * 4.5
@@ -1894,6 +1958,17 @@ def audit_and_export_stls(printable_objs, tmp_col):
             min_z = min(v.z for v in world_verts)
             obj.location = Vector((-min_x, -min_y, -min_z))
             bpy.context.view_layer.update()
+        elif obj.name == "05C_PD_Clamp":
+            # 05C 微型压条自动翻转 Rx(180°) 将纯平顶面贴床 Z=0、0.65mm 压垫朝正上方 +Z, 100% 零支撑!
+            obj.rotation_euler = (math.pi, 0.0, 0.0)
+            obj.location = Vector((0.0, 0.0, 0.0))
+            bpy.context.view_layer.update()
+            world_verts = [obj.matrix_world @ v.co for v in obj.data.vertices]
+            min_x = min(v.x for v in world_verts)
+            min_y = min(v.y for v in world_verts)
+            min_z = min(v.z for v in world_verts)
+            obj.location = Vector((-min_x, -min_y, -min_z))
+            bpy.context.view_layer.update()
         elif obj.name in ("06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"):
             # Rx(+135°): 使 45° 前面板法线 (0,-1/√2,+1/√2) 精准转至 (0,0,-1) 紧贴 Z=0 PEI 热床, 零阶梯纹免支撑!
             obj.rotation_euler = (3.0 * math.pi / 4.0, 0.0, 0.0)
@@ -1924,7 +1999,7 @@ def audit_and_export_stls(printable_objs, tmp_col):
         bpy.ops.wm.stl_export(filepath=os.path.join(STL_DIR, f"{obj.name}.stl"),
                               export_selected_objects=True, global_scale=1.0, use_scene_unit=False, apply_modifiers=True)
         export_heatset_modifier_for_obj(obj, tmp_col)
-        if obj.name in ("01B_Top_Braun_Grille", "01C_Core_Front_Lid", "04A2_Left_Wing_Top_Lid", "05A2_Right_Wing_Top_Lid", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay", "12_Filter_Mesh_Insert"):
+        if obj.name in ("01B_Top_Braun_Grille", "01C_Core_Front_Lid", "04A2_Left_Wing_Top_Lid", "05A2_Right_Wing_Top_Lid", "05C_PD_Clamp", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "10_EC11_Braun_Knob", "10_EC11_Braun_Knob_Orange_Inlay", "12_Filter_Mesh_Insert"):
             obj.location = saved_loc
             obj.rotation_euler = saved_rot
             bpy.context.view_layer.update()
@@ -2199,7 +2274,7 @@ def main():
     p02 = build_core_lower_base(col_petg, mats)
     p03 = build_dust_filter_drawer(col_petg, mats)
     p04a1, p04a2, p04b = build_left_wing(col_petg, mats)
-    p05a1, p05a2, p05b = build_right_elec_wing(col_petg, mats)
+    p05a1, p05a2, p05b, p05c = build_right_elec_wing(col_petg, mats)
     p06, p07, p08 = build_front_modules(col_petg, mats)
     p09 = build_tpu_parts(col_tpu, mats)
     p10, p10_inlay = build_ec11_knob(col_petg, mats)
@@ -2209,7 +2284,7 @@ def main():
     build_hardware_visuals(col_hw, mats)
     build_cad_dimensions(col_dim, mats)
 
-    printable_objs = [p01a1, p01b, p01c, p02, p03, p04a1, p04a2, p04b, p05a1, p05a2, p05b, p06, p07, p08, p09, p10, p10_inlay, p11, p12]
+    printable_objs = [p01a1, p01b, p01c, p02, p03, p04a1, p04a2, p04b, p05a1, p05a2, p05b, p05c, p06, p07, p08, p09, p10, p10_inlay, p11, p12]
     audit_and_export_stls(printable_objs, col_studio)
     export_knob_dualcolor_3mf(p10, p10_inlay, os.path.join(STL_DIR, "10_EC11_Braun_Knob_AMS_DualColor.3mf"))
 
@@ -2220,10 +2295,10 @@ def main():
     bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
     if os.environ.get("SKIP_RENDER") == "1":
-        print("SKIP_RENDER=1 set. V5.20 Triple-Flat-Lid Zero-Support Edition Blend & 19 STLs + 3MF saved.")
+        print("SKIP_RENDER=1 set. V5.22 Type-C PD 12V Trigger Edition Blend & 20 STLs + 3MF saved.")
         return
 
-    # 1) 隐藏尺寸层 -> 渲染 V5.8 主视角、08纯平前控特写、外侧45°倒角零台阶验收特写、后背DC-099视角!
+    # 1) 隐藏尺寸层 -> 渲染主视角、前控特写、外侧倒角特写、后背 Type-C PD 视角!
     for o in col_dim.objects:
         o.hide_render = True
     render_view(cam, (565, -350, 250), (X_CENTER, 130, 46), 48.0, os.path.join(RENDER_DIR, "01_hero_front_right.png"))
@@ -2231,10 +2306,10 @@ def main():
     render_view(cam, (610, 190, 115), (415, 175, 58), 62.0, os.path.join(RENDER_DIR, "17_side_chamfer_closeup.png"))
     render_view(cam, (485, 535, 165), (355, 290, 48), 55.0, os.path.join(RENDER_DIR, "03_rear_dc099_view.png"))
 
-    # 2) 右翼 V5.10 四合一扩展母板装机图 (14_right_wing_modular_layout.png — 展示 05B 四颗58×82 M3螺柱直装 66×90 V2.8 母板 + ESP32-S3 + MINI560 + C1/C4 + U_LVL DIP-14 + DC-099!)
-    keep_rw = {"05B_Right_Elec_Wing_Bottom", "HW_Carrier_PCB_66x90", "HW_MINI560_5V_Buck",
+    # 2) 右翼 V5.22 四合一扩展母板 + CH224K Type-C PD 诱骗器装机图 (14_right_wing_modular_layout.png)
+    keep_rw = {"05B_Right_Elec_Wing_Bottom", "05C_PD_Clamp", "HW_Carrier_PCB_66x90", "HW_MINI560_5V_Buck",
                "HW_ESP32_S3_DevKitC1", "HW_ESP32_S3_Module", "HW_Cap_470uF_25V",
-               "HW_Cap_470uF_10V", "HW_U_LVL_DIP14", "HW_DC099_Power_Jack"}
+               "HW_Cap_470uF_10V", "HW_U_LVL_DIP14", "HW_CH224K_PD_Module", "HW_CH224K_TypeC_Shell"}
     for cname in ("01_Printable_PETG", "02_Printable_TPU", "03_Hardware_Reference_Visual"):
         for o in bpy.data.collections[cname].objects:
             o.hide_render = (o.name not in keep_rw)

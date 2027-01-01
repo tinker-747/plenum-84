@@ -90,7 +90,7 @@ def build_assembly_animation():
     g_grille = ["01B_Top_Braun_Grille"]
     g_fans = ["HW_Thermalright_B12E_L_Frame", "HW_Thermalright_B12E_L_Rotor",
               "HW_Thermalright_B12E_R_Frame", "HW_Thermalright_B12E_R_Rotor"]
-    g_wings_up = ["04A1_Left_Wing_Frame", "05A1_Right_Wing_Frame", "HW_DC099_Power_Jack"]
+    g_wings_up = ["04A1_Left_Wing_Frame", "05A1_Right_Wing_Frame", "HW_CH224K_PD_Module", "HW_CH224K_TypeC_Shell", "05C_PD_Clamp"]
     g_top_lids = ["04A2_Left_Wing_Top_Lid", "01C_Core_Front_Lid", "05A2_Right_Wing_Top_Lid"]
     g_front_shell = ["06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console", "HW_Braun_Orange_Dot"]
     g_console_back = ["HW_Xinwei_177_TFT_PCB", "HW_TFT_177_Display", "HW_EC11_Bare_Encoder"]
@@ -269,7 +269,7 @@ def run_dynamic_collision_audit(scene):
         (69,  ["HW_Xinwei_177_TFT_PCB", "HW_EC11_Bare_Encoder", "10_EC11_Braun_Knob"], ["08_Front_Right_Console"], "Step3a 操控盒裸屏直装1.8寸ST7735与EC11博朗旋钮"),
         (84,  ["06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"], ["01A1_Core_Fan_Housing", "04A1_Left_Wing_Frame", "05A1_Right_Wing_Frame"], "Step3b 前脸三段推贴合拢"),
         (88,  ["04A2_Left_Wing_Top_Lid", "01C_Core_Front_Lid", "05A2_Right_Wing_Top_Lid"], ["01A1_Core_Fan_Housing", "01B_Top_Braun_Grille", "04A1_Left_Wing_Frame", "05A1_Right_Wing_Frame", "06_Front_Left_Corner", "07_Front_Center_Bar", "08_Front_Right_Console"], "Step3c 三联纯平顶盖(04A2+01C+05A2)垂直落位"),
-        (113, ["02_Core_Lower_Intake_Base", "04B_Left_Wing_Bottom", "05B_Right_Elec_Wing_Bottom", "HW_Carrier_PCB_66x90", "HW_ESP32_S3_DevKitC1", "HW_MINI560_5V_Buck", "HW_Cap_470uF_25V", "HW_Cap_470uF_10V", "HW_U_LVL_DIP14"], ["01A1_Core_Fan_Housing", "01C_Core_Front_Lid", "04A1_Left_Wing_Frame", "04A2_Left_Wing_Top_Lid", "05A1_Right_Wing_Frame", "05A2_Right_Wing_Top_Lid", "07_Front_Center_Bar"], "Step4 底盖与66x90 V2.8扩展母板同步封底"),
+        (113, ["02_Core_Lower_Intake_Base", "04B_Left_Wing_Bottom", "05B_Right_Elec_Wing_Bottom", "HW_Carrier_PCB_66x90", "HW_ESP32_S3_DevKitC1", "HW_MINI560_5V_Buck", "HW_Cap_470uF_25V", "HW_Cap_470uF_10V", "HW_U_LVL_DIP14"], ["01A1_Core_Fan_Housing", "01C_Core_Front_Lid", "04A1_Left_Wing_Frame", "04A2_Left_Wing_Top_Lid", "05A1_Right_Wing_Frame", "05A2_Right_Wing_Top_Lid", "05C_PD_Clamp", "HW_CH224K_PD_Module", "07_Front_Center_Bar"], "Step4 底盖与66x90 V2.8扩展母板同步封底"),
         (150, ["03_Dust_Filter_Drawer"], ["01A1_Core_Fan_Housing", "02_Core_Lower_Intake_Base", "07_Front_Center_Bar"], "Step6 防尘抽屉水平滑入"),
     ]
 
